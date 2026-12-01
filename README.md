@@ -63,6 +63,9 @@ Dieser Branch enthält ausschließlich kundenspezifische Erweiterungen gegenübe
   - Ohne hinterlegten Pfad zeigt der Button nur **„Pfad einstellen…“**.
   - Ist ein Pfad hinterlegt, listet der Button alle Unterordner (als aufklappbaren
     Baum) auf; ein Klick legt die Datei dort ab. Ganz unten erneut **„Pfad einstellen…“**.
+  - Beim Ablegen wird ein Dateiname vorgeschlagen – die **Rechnungsnummer** aus der
+    E-Rechnung (falls erkennbar), sonst der **Original-Dateiname**; er ist im Dialog
+    anpassbar, die Endung bleibt erhalten.
   - Der Pfad wird in `%AppData%\ERechnungCheck\filing.json` gespeichert.
 
 Technisch sind nur additive Dateien betroffen (`MainForm.Filing.cs`, `Filing/FilingStore.cs`,

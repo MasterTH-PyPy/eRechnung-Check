@@ -1,4 +1,6 @@
 using System.Reflection;
+using ERechnungCheck.Core.Model;
+using ERechnungCheck.Core.Pdf;
 using ERechnungCheck.Gui.Filing;
 
 namespace ERechnungCheck.Gui;
@@ -166,7 +168,15 @@ public partial class MainForm
         }
         try
         {
-            string name = Path.GetFileName(_currentFilePath);
+            string src = _currentFilePath!;
+            string ext = Path.GetExtension(src);
+
+            // Vorschlag: Rechnungsnummer aus der E-Rechnung, sonst der Original-Dateiname.
+            string suggestion = SuggestBaseName(src);
+            string? chosen = PromptFileName(suggestion, ext, targetDir);
+            if (chosen is null) return; // abgebrochen
+
+            string name = chosen + ext;
             string dest = Path.Combine(targetDir, name);
             if (File.Exists(dest))
             {
@@ -176,7 +186,7 @@ public partial class MainForm
                 if (ask == DialogResult.Cancel) return;
                 if (ask == DialogResult.No) dest = UniqueDest(targetDir, name);
             }
-            File.Copy(_currentFilePath, dest, overwrite: File.Exists(dest));
+            File.Copy(src, dest, overwrite: File.Exists(dest));
             Log("✓ Abgelegt: " + dest);
             SetStatus("Abgelegt in: " + targetDir);
         }
@@ -185,6 +195,96 @@ public partial class MainForm
             Log("✗ Ablegen fehlgeschlagen: " + ex.Message);
             MessageBox.Show(this, ex.Message, "Ablegen fehlgeschlagen", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    /// <summary>Schlaegt einen Dateinamen (ohne Endung) vor: Rechnungsnummer, sonst Original-Dateiname.</summary>
+    private static string SuggestBaseName(string file)
+    {
+        string? invoiceNo = DetectInvoiceNumber(file);
+        string baseName = string.IsNullOrWhiteSpace(invoiceNo)
+            ? Path.GetFileNameWithoutExtension(file)
+            : "Rechnung_" + invoiceNo;
+        foreach (var c in Path.GetInvalidFileNameChars()) baseName = baseName.Replace(c, '_');
+        return baseName.Trim();
+    }
+
+    /// <summary>Liest die Rechnungsnummer (BT-1) aus der E-Rechnung – aus XML direkt bzw. aus dem PDF-XML.</summary>
+    private static string? DetectInvoiceNumber(string file)
+    {
+        try
+        {
+            string ext = Path.GetExtension(file).ToLowerInvariant();
+            string? xml = null;
+            if (ext == ".xml")
+                xml = File.ReadAllText(file);
+            else if (ext == ".pdf")
+            {
+                var r = EmbeddedXml.Extract(file);
+                if (r.Found) xml = r.Xml;
+            }
+            return EInvoiceInfo.Inspect(xml)?.InvoiceNumber;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Kleiner Dialog zum Bestaetigen/Anpassen des Dateinamens (Endung bleibt fix).</summary>
+    private string? PromptFileName(string suggestion, string ext, string targetDir)
+    {
+        using var dlg = new Form
+        {
+            Text = "Ablegen als",
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MinimizeBox = false,
+            MaximizeBox = false,
+            ClientSize = new Size(460, 150),
+            ShowInTaskbar = false
+        };
+
+        var lblTarget = new Label
+        {
+            Dock = DockStyle.Top,
+            Height = 36,
+            Padding = new Padding(10, 10, 10, 0),
+            AutoEllipsis = true,
+            Text = "Zielordner: " + targetDir
+        };
+        var lbl = new Label
+        {
+            Dock = DockStyle.Top,
+            Height = 22,
+            Padding = new Padding(10, 4, 10, 0),
+            Text = "Dateiname (Endung " + ext + " bleibt):"
+        };
+        var tb = new TextBox
+        {
+            Dock = DockStyle.Top,
+            Margin = new Padding(10),
+            Text = suggestion
+        };
+        // etwas Luft um die TextBox
+        var tbHost = new Panel { Dock = DockStyle.Top, Height = 34, Padding = new Padding(10, 2, 10, 2) };
+        tb.Dock = DockStyle.Fill;
+        tbHost.Controls.Add(tb);
+
+        var ok = new Button { Text = "Ablegen", DialogResult = DialogResult.OK, Dock = DockStyle.Right, Width = 100 };
+        var cancel = new Button { Text = "Abbrechen", DialogResult = DialogResult.Cancel, Dock = DockStyle.Right, Width = 100 };
+        var bar = new Panel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(8) };
+        bar.Controls.Add(cancel);
+        bar.Controls.Add(ok);
+
+        dlg.Controls.Add(tbHost);
+        dlg.Controls.Add(lbl);
+        dlg.Controls.Add(lblTarget);
+        dlg.Controls.Add(bar);
+        dlg.AcceptButton = ok;
+        dlg.CancelButton = cancel;
+
+        dlg.Shown += (_, _) => { tb.Focus(); tb.SelectAll(); };
+
+        if (dlg.ShowDialog(this) != DialogResult.OK) return null;
+        string name = tb.Text.Trim();
+        return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 
     private static string UniqueDest(string dir, string name)
