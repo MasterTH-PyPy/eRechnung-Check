@@ -178,7 +178,19 @@ public partial class MainForm : Form
         if (ext is ".eml" or ".msg")
         {
             string td = Path.Combine(_tempDir, "mail_" + Guid.NewGuid().ToString("N"));
-            try { return MailExtract.ExtractAttachments(path, td); }
+            try
+            {
+                var atts = MailExtract.ExtractAttachments(path, td);
+                if (atts.Count > 0)
+                    Log("   " + atts.Count + " PDF/XML-Anhang gefunden: " +
+                        string.Join(", ", atts.Select(Path.GetFileName)));
+                else
+                {
+                    Log("   ⚠ Keine PDF/XML-Rechnung gefunden. Enthaltene Teile:");
+                    foreach (var d in MailExtract.DescribeParts(path)) Log("      • " + d);
+                }
+                return atts;
+            }
             catch (Exception ex) { Log("   ⚠ Mail konnte nicht gelesen werden: " + ex.Message); return new(); }
         }
         if (ext is ".pdf" or ".xml") return new() { path };

@@ -19,6 +19,33 @@ internal static class MailExtract
         mime.Equals("application/xml", StringComparison.OrdinalIgnoreCase) ||
         mime.Equals("text/xml", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Listet alle Teile/Anhaenge (Name + MIME/Groesse) – zur Diagnose, wenn nichts erkannt wird.</summary>
+    public static List<string> DescribeParts(string mailPath)
+    {
+        var list = new List<string>();
+        try
+        {
+            if (Path.GetExtension(mailPath).Equals(".msg", StringComparison.OrdinalIgnoreCase))
+            {
+                using var msg = new Storage.Message(mailPath);
+                foreach (var o in msg.Attachments)
+                    list.Add(o is Storage.Attachment a
+                        ? $"{a.FileName ?? "(ohne Name)"} ({a.Data?.Length ?? 0} B)"
+                        : "[eingebettete Mail]");
+            }
+            else
+            {
+                var message = MimeMessage.Load(mailPath);
+                using var iter = new MimeIterator(message);
+                while (iter.MoveNext())
+                    if (iter.Current is MimePart p)
+                        list.Add($"{p.FileName ?? "(ohne Name)"} [{p.ContentType?.MimeType}]");
+            }
+        }
+        catch (Exception ex) { list.Add("Fehler beim Lesen: " + ex.Message); }
+        return list;
+    }
+
     /// <summary>Speichert alle PDF/XML-Anhaenge nach <paramref name="tempDir"/> und liefert deren Pfade.</summary>
     public static List<string> ExtractAttachments(string mailPath, string tempDir)
     {
@@ -31,8 +58,12 @@ internal static class MailExtract
     {
         var result = new List<string>();
         var message = MimeMessage.Load(path);
-        foreach (var part in message.BodyParts.OfType<MimePart>())
+
+        // Alle Teile rekursiv durchlaufen (Attachments liegen oft NICHT in BodyParts).
+        using var iter = new MimeIterator(message);
+        while (iter.MoveNext())
         {
+            if (iter.Current is not MimePart part || part.Content is null) continue;
             string? name = part.FileName;
             string mime = part.ContentType?.MimeType ?? "";
             if (!IsInvoiceName(name) && !IsInvoiceMime(mime)) continue;
