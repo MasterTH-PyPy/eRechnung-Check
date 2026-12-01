@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ERechnungCheck.Core</AssemblyName>
+    <RootNamespace>ERechnungCheck.Core</RootNamespace>
+  </PropertyGroup>
+
+  <!--
+    Bewusst ohne NuGet-Abhaengigkeiten: Validierung laeuft ueber den offiziellen
+    KoSIT-Validator (Java, als externer Prozess), die XML-Extraktion aus dem PDF
+    erfolgt direkt ueber die Standardbibliothek (System.IO.Compression). So bleibt
+    der Pruefkern schlank und prueft stets das tatsaechlich eingebettete Original-XML.
+  -->
+
+</Project>

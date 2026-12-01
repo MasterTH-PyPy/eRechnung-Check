@@ -1,0 +1,11 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+out/
+
+# lokale Konfiguration / heruntergeladene Werkzeuge liegen im Benutzerprofil,
+# nicht im Repo – hier nur zur Sicherheit, falls jemand lokal etwas ablegt
+config.json
+kosit/

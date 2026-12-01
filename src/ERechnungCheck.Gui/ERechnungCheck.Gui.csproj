@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ERechnungCheck</AssemblyName>
+    <RootNamespace>ERechnungCheck.Gui</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>eRechnung-Checker</Product>
+    <Authors>Rudolf Kasper</Authors>
+    <Company>Rudolf Kasper</Company>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ERechnungCheck.Core\ERechnungCheck.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- PDF-/XML-Vorschau ueber den eingebetteten Edge-Viewer (Zoom, Blaettern, Drucken). -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+  </ItemGroup>
+
+</Project>
