@@ -50,7 +50,7 @@ public partial class MainForm : Form
         EnableDrop(leftLayout);
         EnableDrop(lblDropHint);
         EnableDrop(lblResult);
-        EnableDrop(lstMessages);
+        EnableDrop(txtMessages);
         EnableDrop(split.Panel1);
         EnableDrop(previewBar);
     }
@@ -280,12 +280,12 @@ public partial class MainForm : Form
 
     private void DisplayResult(ValidationResult r)
     {
-        lstMessages.Items.Clear();
+        txtMessages.Clear();
 
         if (!r.Ran)
         {
             SetBanner("⚠ Prüfung nicht möglich", Color.FromArgb(120, 90, 0), Color.FromArgb(255, 248, 225));
-            if (r.Error is not null) { lstMessages.Items.Add(r.Error); Log("   ✗ " + r.Error); }
+            if (r.Error is not null) { txtMessages.Text = r.Error; Log("   ✗ " + r.Error); }
             SetStatus("Prüfung nicht möglich.");
             return;
         }
@@ -309,9 +309,9 @@ public partial class MainForm : Form
         lblInfo.Text = AppendCounts(lblInfo.Text, r.Errors, r.Warnings);
 
         if (r.Messages.Count == 0)
-            lstMessages.Items.Add(r.Accepted == true ? "Keine Beanstandungen." : "Keine Detailmeldungen im Bericht.");
+            txtMessages.Text = r.Accepted == true ? "Keine Beanstandungen." : "Keine Detailmeldungen im Bericht.";
         else
-            foreach (var m in r.Messages) lstMessages.Items.Add(m);
+            txtMessages.Text = string.Join(Environment.NewLine, r.Messages);
 
         Log($"   Ergebnis: {(r.Accepted == true ? "angenommen" : r.Accepted == false ? "abgelehnt" : "unklar")} " +
             $"({r.Errors} Fehler, {r.Warnings} Hinweise).");
@@ -356,7 +356,7 @@ public partial class MainForm : Form
         lblResult.Text = "";
         lblResult.BackColor = SystemColors.Control;
         lblInfo.Text = "";
-        lstMessages.Items.Clear();
+        txtMessages.Clear();
         tip.SetToolTip(lblInfo, "");
     }
 

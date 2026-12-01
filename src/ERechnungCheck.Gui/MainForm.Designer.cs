@@ -19,7 +19,7 @@ partial class MainForm
     private Label lblDropHint;
     private Label lblResult;
     private Label lblInfo;
-    private ListBox lstMessages;
+    private TextBox txtMessages;
     private TextBox txtLog;
 
     private Panel previewBar;
@@ -54,7 +54,7 @@ partial class MainForm
         lblDropHint = new Label();
         lblResult = new Label();
         lblInfo = new Label();
-        lstMessages = new ListBox();
+        txtMessages = new TextBox();
         txtLog = new TextBox();
 
         previewBar = new Panel();
@@ -127,7 +127,7 @@ partial class MainForm
         leftLayout.Controls.Add(lblDropHint, 0, 0);
         leftLayout.Controls.Add(lblResult, 0, 1);
         leftLayout.Controls.Add(lblInfo, 0, 2);
-        leftLayout.Controls.Add(lstMessages, 0, 3);
+        leftLayout.Controls.Add(txtMessages, 0, 3);
         leftLayout.Controls.Add(txtLog, 0, 4);
 
         lblDropHint.AutoSize = false;
@@ -152,10 +152,13 @@ partial class MainForm
         lblInfo.ForeColor = Color.FromArgb(40, 40, 40);
         lblInfo.Text = "";
 
-        lstMessages.Dock = DockStyle.Fill;
-        lstMessages.IntegralHeight = false;
-        lstMessages.HorizontalScrollbar = true;
-        lstMessages.Font = new Font("Consolas", 9f);
+        txtMessages.Dock = DockStyle.Fill;
+        txtMessages.Multiline = true;
+        txtMessages.ReadOnly = true;
+        txtMessages.WordWrap = true;
+        txtMessages.ScrollBars = ScrollBars.Vertical;
+        txtMessages.BackColor = Color.White;
+        txtMessages.Font = new Font("Consolas", 9f);
 
         txtLog.Dock = DockStyle.Fill;
         txtLog.Multiline = true;
@@ -165,6 +168,8 @@ partial class MainForm
         txtLog.Font = new Font("Consolas", 8.5f);
 
         // --- right (Panel2): Vorschau ---
+        // Gleichmaessiger Rand, damit die Vorschau nicht am Fensterrand "klebt".
+        split.Panel2.Padding = new Padding(8);
         split.Panel2.Controls.Add(preview);
         split.Panel2.Controls.Add(previewBar);
 
