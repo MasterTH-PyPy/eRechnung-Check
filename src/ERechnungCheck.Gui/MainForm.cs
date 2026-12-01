@@ -80,11 +80,13 @@ public partial class MainForm : Form
     {
         try
         {
-            int dist = _settings.SplitterDistance;
-            if (dist > split.Panel1MinSize && dist < split.Width - split.Panel2MinSize)
-                split.SplitterDistance = dist;
+            int min = split.Panel1MinSize + 1;
+            int max = split.Width - split.Panel2MinSize - 1;
+            if (max <= min) return; // Fenster zu schmal – Standard behalten
+            int desired = _settings.SplitterDistance > 0 ? _settings.SplitterDistance : 420;
+            split.SplitterDistance = Math.Clamp(desired, min, max);
         }
-        catch { /* Fenster zu klein – Standard behalten */ }
+        catch { /* Standard behalten */ }
     }
 
     private void SaveWindowState()

@@ -110,7 +110,7 @@ partial class MainForm
         split.SplitterWidth = 6;
         split.Panel1MinSize = 280;
         split.Panel2MinSize = 360;
-        split.SplitterDistance = 420;
+        // SplitterDistance wird erst in MainForm.Shown gesetzt (dann steht die echte Breite).
 
         // --- left (Panel1): Ergebnis ---
         split.Panel1.Controls.Add(leftLayout);
