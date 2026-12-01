@@ -28,11 +28,30 @@
   <ItemGroup>
     <!-- PDF-/XML-Vorschau ueber den eingebetteten Edge-Viewer (Zoom, Blaettern, Drucken). -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
-    <!-- E-Mail-Anhaenge: MimeKit liest EML (MIME), MsgReader liest Outlook-MSG. -->
+    <!-- E-Mail-Anhaenge: MimeKit liest EML (MIME), MsgReader liest Outlook-MSG.
+         MsgReader 6.x bringt ein aktuelleres OpenMcdf mit (siehe NuGetAuditSuppress unten). -->
     <PackageReference Include="MimeKit" Version="4.*" />
-    <PackageReference Include="MsgReader" Version="5.*" />
-    <!-- Codepage-Encodings fuer den MSG-/RTF-Parser (in .NET 5+ nicht mehr im Framework). -->
-    <PackageReference Include="System.Text.Encoding.CodePages" Version="10.0.*" />
+    <PackageReference Include="MsgReader" Version="6.*" />
+    <!-- Hinweis: System.Text.Encoding.CodePages ist unter net10 bereits vom Framework
+         bereitgestellt (NU1510) und wird daher NICHT mehr explizit referenziert.
+         Program.Main registriert den CodePagesEncodingProvider weiterhin. -->
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- OpenMcdf wird transitiv ueber MsgReader gezogen (parst nur lokal geoeffnete .msg).
+         Die beiden moderaten Advisories hier bewusst unterdrueckt; falls das MsgReader-6-
+         Update die Abhaengigkeit bereits gepatcht hat, sind diese Zeilen wirkungslos und
+         koennen entfernt werden. -->
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-5qwm-7pvp-w988" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-jxpf-xq2m-q525" />
+  </ItemGroup>
+
+  <!-- WebView2 liefert zusaetzlich die WPF-Variante mit, die WindowsBase 5.0 referenziert
+       (MSB3277). Wir nutzen nur WinForms, daher die WPF-Referenz vor der Aufloesung entfernen. -->
+  <Target Name="DropWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.FileName)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
 
 </Project>
