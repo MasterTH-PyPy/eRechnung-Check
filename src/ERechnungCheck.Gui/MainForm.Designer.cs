@@ -108,9 +108,8 @@ partial class MainForm
         split.Dock = DockStyle.Fill;
         split.Orientation = Orientation.Vertical;
         split.SplitterWidth = 6;
-        split.Panel1MinSize = 280;
-        split.Panel2MinSize = 360;
-        // SplitterDistance wird erst in MainForm.Shown gesetzt (dann steht die echte Breite).
+        // Panel-MinSizes und SplitterDistance werden erst in MainForm.Shown gesetzt,
+        // da der SplitContainer bei EndInit noch seine Default-Breite hat.
 
         // --- left (Panel1): Ergebnis ---
         split.Panel1.Controls.Add(leftLayout);

@@ -76,17 +76,23 @@ public partial class MainForm : Form
         else StartPosition = FormStartPosition.CenterScreen;
     }
 
+    private const int Panel1Min = 280;
+    private const int Panel2Min = 360;
+
     private void RestoreSplitter()
     {
         try
         {
-            int min = split.Panel1MinSize + 1;
-            int max = split.Width - split.Panel2MinSize - 1;
-            if (max <= min) return; // Fenster zu schmal – Standard behalten
+            int width = split.Width;
+            if (width < Panel1Min + Panel2Min + 40) return; // zu schmal – Default behalten
             int desired = _settings.SplitterDistance > 0 ? _settings.SplitterDistance : 420;
-            split.SplitterDistance = Math.Clamp(desired, min, max);
+            // Erst die Distanz setzen (MinSizes sind noch Default 25/25) …
+            split.SplitterDistance = Math.Clamp(desired, Panel1Min, width - Panel2Min);
+            // … dann die MinSizes anheben (Distanz liegt bereits im gueltigen Bereich).
+            split.Panel1MinSize = Panel1Min;
+            split.Panel2MinSize = Panel2Min;
         }
-        catch { /* Standard behalten */ }
+        catch { /* Default behalten */ }
     }
 
     private void SaveWindowState()
