@@ -22,6 +22,9 @@
   <ItemGroup>
     <!-- PDF-/XML-Vorschau ueber den eingebetteten Edge-Viewer (Zoom, Blaettern, Drucken). -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+    <!-- E-Mail-Anhaenge: MimeKit liest EML (MIME), MsgReader liest Outlook-MSG. -->
+    <PackageReference Include="MimeKit" Version="4.*" />
+    <PackageReference Include="MsgReader" Version="5.*" />
   </ItemGroup>
 
 </Project>

@@ -158,7 +158,7 @@ partial class MainForm
         lblDropHint.TextAlign = ContentAlignment.MiddleCenter;
         lblDropHint.BorderStyle = BorderStyle.FixedSingle;
         lblDropHint.ForeColor = Color.FromArgb(90, 90, 90);
-        lblDropHint.Text = "⬇  PDF oder XRechnung-XML hierher ziehen";
+        lblDropHint.Text = "⬇  PDF, XRechnung-XML, EML/MSG oder Outlook-Mail hierher ziehen";
 
         lblResult.AutoSize = false;
         lblResult.Dock = DockStyle.Fill;

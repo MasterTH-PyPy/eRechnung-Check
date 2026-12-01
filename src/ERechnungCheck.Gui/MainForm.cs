@@ -3,6 +3,7 @@ using ERechnungCheck.Core.Config;
 using ERechnungCheck.Core.Model;
 using ERechnungCheck.Core.Pdf;
 using ERechnungCheck.Core.Validation;
+using ERechnungCheck.Gui.Mail;
 using Microsoft.Web.WebView2.Core;
 
 namespace ERechnungCheck.Gui;
@@ -47,7 +48,7 @@ public partial class MainForm : Form
             }
 
             if (!string.IsNullOrWhiteSpace(startFile) && File.Exists(startFile))
-                LoadFile(startFile!);
+                ProcessInput(startFile!);
         };
 
         FormClosing += (_, _) =>
@@ -133,16 +134,103 @@ public partial class MainForm : Form
     {
         using var dlg = new OpenFileDialog
         {
-            Title = "E-Rechnung wählen",
-            Filter = "E-Rechnung (*.pdf;*.xml)|*.pdf;*.xml|PDF (*.pdf)|*.pdf|XML (*.xml)|*.xml|Alle Dateien (*.*)|*.*"
+            Title = "E-Rechnung oder E-Mail wählen",
+            Filter = "E-Rechnung / E-Mail (*.pdf;*.xml;*.eml;*.msg)|*.pdf;*.xml;*.eml;*.msg|" +
+                     "PDF (*.pdf)|*.pdf|XML (*.xml)|*.xml|E-Mail (*.eml;*.msg)|*.eml;*.msg|Alle Dateien (*.*)|*.*"
         };
         if (!string.IsNullOrWhiteSpace(_settings.LastDir) && Directory.Exists(_settings.LastDir))
             dlg.InitialDirectory = _settings.LastDir;
         if (dlg.ShowDialog(this) == DialogResult.OK)
         {
             _settings.LastDir = Path.GetDirectoryName(dlg.FileName);
-            LoadFile(dlg.FileName);
+            ProcessInput(dlg.FileName);
         }
+    }
+
+    // ------------------------------------------------------------- Eingang (Datei / Mail / Outlook)
+
+    /// <summary>Verarbeitet eine Eingabe: direkt PDF/XML, oder EML/MSG -> Anhang(e) extrahieren.</summary>
+    private void ProcessInput(string path)
+    {
+        if (!File.Exists(path)) return;
+        var candidates = CollectCandidates(path);
+        PickAndLoad(candidates, Path.GetFileName(path));
+    }
+
+    /// <summary>Verarbeitet die aus einem Outlook-Drag entpackten Dateien.</summary>
+    private void HandleExtracted(List<string> extracted)
+    {
+        if (extracted.Count == 0)
+        {
+            SetStatus("Outlook-Inhalt konnte nicht gelesen werden.");
+            Log("   ⚠ Kein verwertbarer Inhalt aus dem Outlook-Element gelesen.");
+            return;
+        }
+        var candidates = new List<string>();
+        foreach (var p in extracted) candidates.AddRange(CollectCandidates(p));
+        PickAndLoad(candidates, "Outlook-Element");
+    }
+
+    /// <summary>Ermittelt die pruefbaren PDF/XML-Kandidaten einer Eingabe (Datei oder Mail).</summary>
+    private List<string> CollectCandidates(string path)
+    {
+        string ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext is ".eml" or ".msg")
+        {
+            string td = Path.Combine(_tempDir, "mail_" + Guid.NewGuid().ToString("N"));
+            try { return MailExtract.ExtractAttachments(path, td); }
+            catch (Exception ex) { Log("   ⚠ Mail konnte nicht gelesen werden: " + ex.Message); return new(); }
+        }
+        if (ext is ".pdf" or ".xml") return new() { path };
+
+        var kind = DetermineKind(path);
+        return kind is FileKind.Pdf or FileKind.Xml ? new() { path } : new();
+    }
+
+    private void PickAndLoad(List<string> candidates, string sourceLabel)
+    {
+        if (candidates.Count == 0)
+        {
+            MessageBox.Show(this, $"In „{sourceLabel}“ wurde keine prüfbare PDF- oder XML-Rechnung gefunden.",
+                "Kein Rechnungsanhang", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        if (candidates.Count == 1) { LoadFile(candidates[0]); return; }
+
+        string? chosen = ChooseFile(candidates);
+        if (chosen is not null) LoadFile(chosen);
+    }
+
+    /// <summary>Kleiner Auswahldialog, wenn eine Mail mehrere PDF/XML-Anhänge enthält.</summary>
+    private string? ChooseFile(IReadOnlyList<string> paths)
+    {
+        using var dlg = new Form
+        {
+            Text = "Anhang wählen",
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MinimizeBox = false,
+            MaximizeBox = false,
+            ClientSize = new Size(460, 300),
+            ShowInTaskbar = false
+        };
+        var list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
+        foreach (var p in paths) list.Items.Add(Path.GetFileName(p));
+        list.SelectedIndex = 0;
+        var ok = new Button { Text = "Öffnen", DialogResult = DialogResult.OK, Dock = DockStyle.Right, Width = 100 };
+        var cancel = new Button { Text = "Abbrechen", DialogResult = DialogResult.Cancel, Dock = DockStyle.Right, Width = 100 };
+        var bar = new Panel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(6) };
+        bar.Controls.Add(ok);
+        bar.Controls.Add(cancel);
+        list.DoubleClick += (_, _) => { dlg.DialogResult = DialogResult.OK; dlg.Close(); };
+        dlg.Controls.Add(list);
+        dlg.Controls.Add(bar);
+        dlg.AcceptButton = ok;
+        dlg.CancelButton = cancel;
+
+        return dlg.ShowDialog(this) == DialogResult.OK && list.SelectedIndex >= 0
+            ? paths[list.SelectedIndex]
+            : null;
     }
 
     private void LoadFile(string path)
@@ -458,19 +546,34 @@ public partial class MainForm : Form
 
     private static void OnDragEnter(object? sender, DragEventArgs e)
     {
-        if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true &&
-            e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
-            e.Effect = DragDropEffects.Copy;
-        else
-            e.Effect = DragDropEffects.None;
+        if (e.Data is null) { e.Effect = DragDropEffects.None; return; }
+        bool ok = e.Data.GetDataPresent(DataFormats.FileDrop) || OutlookDataObject.HasDescriptor(e.Data);
+        e.Effect = ok ? DragDropEffects.Copy : DragDropEffects.None;
     }
 
     private void OnDragDrop(object? sender, DragEventArgs e)
     {
-        if (e.Data?.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+        if (e.Data is null) return;
+        try
         {
-            string file = files[0];
-            if (File.Exists(file)) LoadFile(file);
+            if (e.Data.GetDataPresent(DataFormats.FileDrop) &&
+                e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+            {
+                ProcessInput(files[0]);
+                return;
+            }
+            if (OutlookDataObject.HasDescriptor(e.Data))
+            {
+                string td = Path.Combine(_tempDir, "outlook_" + Guid.NewGuid().ToString("N"));
+                Log("► Outlook-Element empfangen – extrahiere …");
+                var extracted = OutlookDataObject.Extract(e.Data, td);
+                HandleExtracted(extracted);
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Drag & Drop konnte nicht verarbeitet werden:\r\n" + ex.Message,
+                "Fehler", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
