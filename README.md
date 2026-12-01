@@ -8,8 +8,12 @@ offiziellen **KoSIT-Validator** (XRechnung / EN 16931).
   Drucken über den eingebetteten Edge-Viewer).
 - **KoSIT-Prüfung**: Das Ergebnis (angenommen / abgelehnt) erscheint mit allen
   Fehler- und Hinweismeldungen.
-- **„KoSIT herunterladen“**: Lädt den Validator und – falls nötig – eine portable
-  Java-Laufzeit sowie die XRechnung-Konfiguration automatisch herunter. Einmalig nötig.
+- **Selbsteinrichtung**: Beim ersten Start richtet sich das Tool selbst ein – es lädt den
+  Validator, die XRechnung-Konfiguration und (falls kein Java 11+ vorhanden ist) eine
+  portable OpenJDK-Laufzeit automatisch herunter. Manuell über **„KoSIT herunterladen“**.
+- **Lokale Quelle (für Umgebungen ohne Internet)**: Über den kleinen Button **„Lokale
+  Quelle…“** unten rechts kann ein Admin eine ZIP-Datei oder einen Ordner angeben, der
+  Validator, Konfiguration (und optional Java) enthält.
 
 Bei einer PDF wird stets das **tatsächlich eingebettete Original-XML** geprüft (es wird
 nichts neu erzeugt), damit das Ergebnis dem entspricht, was der Empfänger erhält.

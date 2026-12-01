@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using ERechnungCheck.Core.Config;
 
@@ -20,6 +21,9 @@ public static class KositValidator
         => !string.IsNullOrWhiteSpace(v.ValidatorJar) && File.Exists(v.ValidatorJar)
            && !string.IsNullOrWhiteSpace(v.Scenarios) && File.Exists(v.Scenarios);
 
+    /// <summary>Mindest-Java-Version fuer den KoSIT-Validator (class file version 55 = Java 11).</summary>
+    public const int MinJavaMajor = 11;
+
     /// <summary>Betriebsbereitschaft des Validators (Jar, Konfig, Java) fuer die Anzeige.</summary>
     public enum Readiness { NotConfigured, JavaMissing, Ready }
 
@@ -27,19 +31,26 @@ public static class KositValidator
     {
         if (!IsConfigured(v))
         {
-            detail = "Validator noch nicht eingerichtet – bitte \"KoSIT herunterladen\".";
+            detail = "Validator noch nicht eingerichtet – wird automatisch heruntergeladen.";
             return Readiness.NotConfigured;
         }
-        if (!JavaRuns(string.IsNullOrWhiteSpace(v.JavaPath) ? "java" : v.JavaPath))
+        int major = JavaMajor(string.IsNullOrWhiteSpace(v.JavaPath) ? "java" : v.JavaPath);
+        if (major < 0)
         {
-            detail = "Java nicht gefunden – bitte \"KoSIT herunterladen\" erneut ausfuehren.";
+            detail = "Java nicht gefunden – wird automatisch nachgeladen.";
+            return Readiness.JavaMissing;
+        }
+        if (major < MinJavaMajor)
+        {
+            detail = $"Java {major} ist zu alt (benoetigt {MinJavaMajor}+) – wird automatisch nachgeladen.";
             return Readiness.JavaMissing;
         }
         detail = "Validator bereit.";
         return Readiness.Ready;
     }
 
-    private static bool JavaRuns(string javaPath)
+    /// <summary>Major-Version des Java (8/11/17 …) oder -1, wenn nicht gefunden/erkannt.</summary>
+    private static int JavaMajor(string javaPath)
     {
         try
         {
@@ -53,11 +64,17 @@ public static class KositValidator
                 RedirectStandardOutput = true
             };
             using var p = Process.Start(psi);
-            if (p is null) return false;
+            if (p is null) return -1;
+            string text = p.StandardError.ReadToEnd() + "\n" + p.StandardOutput.ReadToEnd();
             p.WaitForExit(8000);
-            return p.HasExited && p.ExitCode == 0;
+
+            var m = Regex.Match(text, "version \"(\\d+)(?:\\.(\\d+))?");
+            if (!m.Success) return -1;
+            int first = int.Parse(m.Groups[1].Value);
+            if (first == 1 && m.Groups[2].Success) return int.Parse(m.Groups[2].Value); // 1.8 -> 8
+            return first;
         }
-        catch { return false; }
+        catch { return -1; }
     }
 
     /// <summary>Prueft die uebergebene XML mit dem KoSIT-Validator und wertet den Bericht aus.</summary>

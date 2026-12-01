@@ -33,9 +33,19 @@ public partial class MainForm : Form
             RestoreSplitter();
             await InitWebViewAsync();
             Log("Bereit. PDF oder XRechnung-XML per Drag & Drop ablegen oder „Datei öffnen…“.");
-            Log(KositValidator.IsConfigured(CheckConfig.Load().Validation)
-                ? "KoSIT-Validator ist eingerichtet."
-                : "KoSIT-Validator noch nicht eingerichtet – Button „KoSIT herunterladen“.");
+
+            var state = KositValidator.CheckReadiness(CheckConfig.Load().Validation, out string detail);
+            if (state == KositValidator.Readiness.Ready)
+            {
+                Log("KoSIT-Validator ist eingerichtet.");
+            }
+            else
+            {
+                // Selbstständig einrichten: Download-Dialog automatisch starten.
+                Log("KoSIT-Validator noch nicht bereit (" + detail + ") – Einrichtung wird gestartet …");
+                BtnSetup_Click(this, EventArgs.Empty);
+            }
+
             if (!string.IsNullOrWhiteSpace(startFile) && File.Exists(startFile))
                 LoadFile(startFile!);
         };
@@ -470,6 +480,74 @@ public partial class MainForm : Form
     {
         UseWaitCursor = busy;
         btnOpen.Enabled = btnCheck.Enabled = btnSetup.Enabled = !busy;
+        btnLocalSource.Enabled = !busy;
+    }
+
+    // ------------------------------------------------------------- Lokale Quelle (Admin)
+
+    private void MiLocalZip_Click(object? sender, EventArgs e)
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "Lokale Validator-Quelle (ZIP)",
+            Filter = "ZIP-Dateien (*.zip)|*.zip|Alle Dateien (*.*)|*.*"
+        };
+        if (!string.IsNullOrWhiteSpace(_settings.LastDir) && Directory.Exists(_settings.LastDir))
+            dlg.InitialDirectory = _settings.LastDir;
+        if (dlg.ShowDialog(this) == DialogResult.OK)
+        {
+            _settings.LastDir = Path.GetDirectoryName(dlg.FileName);
+            RunLocalSetup(dlg.FileName);
+        }
+    }
+
+    private void MiLocalFolder_Click(object? sender, EventArgs e)
+    {
+        using var dlg = new FolderBrowserDialog
+        {
+            Description = "Ordner mit Validator + Konfiguration (und optional Java) wählen"
+        };
+        if (!string.IsNullOrWhiteSpace(_settings.LastDir) && Directory.Exists(_settings.LastDir))
+            dlg.SelectedPath = _settings.LastDir;
+        if (dlg.ShowDialog(this) == DialogResult.OK)
+            RunLocalSetup(dlg.SelectedPath);
+    }
+
+    private async void RunLocalSetup(string source)
+    {
+        SetBusy(true);
+        SetStatus("Richte aus lokaler Quelle ein …");
+        Log("► Lokale Quelle: " + source);
+        try
+        {
+            string target = Path.Combine(CheckConfig.AppDir, "kosit");
+            var res = await Task.Run(() => ValidatorSetup.SetupFromLocal(source, target, LogSafe));
+
+            var cfg = CheckConfig.Load();
+            cfg.Validation.JavaPath = res.JavaPath;
+            cfg.Validation.ValidatorJar = res.ValidatorJar;
+            cfg.Validation.Scenarios = res.Scenarios;
+            cfg.Validation.Repository = res.Repository;
+            cfg.Save();
+
+            RefreshValidatorStatus();
+            Log("✓ Validator aus lokaler Quelle eingerichtet.");
+            SetStatus("Lokale Quelle eingerichtet.");
+            if (_xmlToValidate is not null) RunCheck();
+        }
+        catch (Exception ex)
+        {
+            Log("✗ Lokale Einrichtung fehlgeschlagen: " + ex.Message);
+            SetStatus("Lokale Einrichtung fehlgeschlagen.");
+            MessageBox.Show(this, ex.Message, "Lokale Quelle", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally { SetBusy(false); }
+    }
+
+    private void LogSafe(string line)
+    {
+        if (InvokeRequired) { BeginInvoke(new Action<string>(LogSafe), line); return; }
+        Log(line);
     }
 
     private void SetStatus(string text) => lblStatus.Text = text;

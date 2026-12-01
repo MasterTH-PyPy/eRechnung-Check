@@ -1,13 +1,19 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace ERechnungCheck.Core.Validation;
 
 /// <summary>
-/// Laedt und entpackt die Bestandteile fuer die KoSIT-Validierung auf dem Zielrechner:
-/// eine portable Temurin-JRE (OpenJDK, nur falls kein Java vorhanden), die aktuelle
-/// validationtool-Jar sowie die XRechnung-Validator-Konfiguration. Alles zur Laufzeit –
-/// es muss kein Binary im Repository liegen.
+/// Richtet die KoSIT-Validierung auf dem Zielrechner ein. Zwei Wege:
+/// <list type="bullet">
+///   <item><see cref="RunAsync"/> – laedt validationtool-Jar, XRechnung-Konfiguration und
+///   (falls kein Java 11+ vorhanden) eine portable Temurin-JRE aus dem Internet.</item>
+///   <item><see cref="SetupFromLocal"/> – richtet alles aus einer lokalen ZIP/einem Ordner ein
+///   (fuer Umgebungen ohne Internetzugang).</item>
+/// </list>
+/// In beiden Faellen muss kein Binary im Repository liegen.
 /// </summary>
 public static class ValidatorSetup
 {
@@ -38,16 +44,22 @@ public static class ValidatorSetup
         Directory.CreateDirectory(targetDir);
         using var http = NewClient();
 
+        // Der KoSIT-Validator ist fuer Java 11+ kompiliert. Ein aelteres System-Java
+        // (z. B. Java 8) wuerde mit "UnsupportedClassVersionError" scheitern – daher
+        // die Version pruefen und bei Bedarf eine passende portable JRE mitliefern.
         string java = "java";
-        if (ensureJre && !JavaWorks("java"))
+        int sysMajor = JavaMajor("java");
+        if (ensureJre && sysMajor < 11)
         {
-            log("Lade portable Java-Laufzeit (OpenJDK / Temurin JRE 17) …");
+            log(sysMajor > 0
+                ? $"Gefundenes System-Java {sysMajor} ist zu alt (benoetigt 11+). Lade portable OpenJDK 17 …"
+                : "Kein passendes Java gefunden. Lade portable Java-Laufzeit (OpenJDK / Temurin JRE 17) …");
             java = await DownloadJreAsync(http, Path.Combine(targetDir, "jre"), log, ct);
             log("Java bereit: " + java);
         }
         else
         {
-            log("Java ist bereits vorhanden – kein Download noetig.");
+            log($"Passendes System-Java gefunden (Version {sysMajor}) – kein Download noetig.");
         }
 
         log("Ermittle neuesten KoSIT-Validator …");
@@ -76,6 +88,57 @@ public static class ValidatorSetup
 
         return new SetupResult(java, jar, scenarios, repo);
     }
+
+    /// <summary>
+    /// Richtet den Validator aus einer lokalen Quelle ein (fuer Umgebungen ohne Internet):
+    /// entweder einer ZIP-Datei oder einem Ordner, der die validationtool-Jar, die
+    /// XRechnung-Konfiguration (scenarios.xml) und optional eine Java-Laufzeit (java.exe) enthaelt.
+    /// Eine ZIP wird nach <paramref name="targetDir"/> entpackt; ein Ordner wird direkt verwendet.
+    /// </summary>
+    public static SetupResult SetupFromLocal(string source, string targetDir, Action<string> log)
+    {
+        if (string.IsNullOrWhiteSpace(source))
+            throw new ArgumentException("Keine Quelle angegeben.", nameof(source));
+
+        string root;
+        if (Directory.Exists(source))
+        {
+            log("Lokale Quelle (Ordner): " + source);
+            root = source;
+        }
+        else if (File.Exists(source) && source.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            root = Path.Combine(targetDir, "local");
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            Directory.CreateDirectory(root);
+            log("Entpacke lokale ZIP …");
+            ZipFile.ExtractToDirectory(source, root, overwriteFiles: true);
+        }
+        else
+        {
+            throw new FileNotFoundException("Quelle ist weder ein Ordner noch eine ZIP-Datei: " + source);
+        }
+
+        string? jar =
+            FindFirst(root, f => f.EndsWith("-standalone.jar", StringComparison.OrdinalIgnoreCase))
+            ?? FindFirst(root, f => f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)
+                                    && Path.GetFileName(f).Contains("validationtool", StringComparison.OrdinalIgnoreCase))
+            ?? throw new FileNotFoundException("Keine validationtool-*-standalone.jar in der Quelle gefunden.");
+        log("Validator: " + jar);
+
+        string scenarios = FindFile(root, "scenarios.xml")
+            ?? throw new FileNotFoundException("scenarios.xml in der Quelle nicht gefunden.");
+        string repo = Path.GetDirectoryName(scenarios)!;
+        log("Konfiguration: " + scenarios);
+
+        string java = FindFile(root, "java.exe") ?? "java";
+        log(java == "java" ? "Kein Java in der Quelle – System-Java wird verwendet." : "Java: " + java);
+
+        return new SetupResult(java, jar, scenarios, repo);
+    }
+
+    private static string? FindFirst(string root, Func<string, bool> match)
+        => Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).FirstOrDefault(match);
 
     private static async Task<string> DownloadJreAsync(HttpClient http, string dir, Action<string> log, CancellationToken ct)
     {
@@ -121,11 +184,16 @@ public static class ValidatorSetup
         await resp.Content.CopyToAsync(fs, ct);
     }
 
-    private static bool JavaWorks(string javaPath)
+    /// <summary>
+    /// Liefert die Major-Version des angegebenen Java (z. B. 8, 11, 17) oder -1, wenn
+    /// kein Java gefunden bzw. die Version nicht erkannt wird. Beruecksichtigt die alte
+    /// Schreibweise "1.8.0" (= Java 8) ebenso wie "17.0.9".
+    /// </summary>
+    private static int JavaMajor(string javaPath)
     {
         try
         {
-            var psi = new System.Diagnostics.ProcessStartInfo
+            var psi = new ProcessStartInfo
             {
                 FileName = javaPath,
                 Arguments = "-version",
@@ -134,12 +202,19 @@ public static class ValidatorSetup
                 RedirectStandardError = true,
                 RedirectStandardOutput = true
             };
-            using var p = System.Diagnostics.Process.Start(psi);
-            if (p is null) return false;
+            using var p = Process.Start(psi);
+            if (p is null) return -1;
+            // "java -version" schreibt die Versionszeile auf stderr.
+            string text = p.StandardError.ReadToEnd() + "\n" + p.StandardOutput.ReadToEnd();
             p.WaitForExit(8000);
-            return p.HasExited && p.ExitCode == 0;
+
+            var m = Regex.Match(text, "version \"(\\d+)(?:\\.(\\d+))?");
+            if (!m.Success) return -1;
+            int first = int.Parse(m.Groups[1].Value);
+            if (first == 1 && m.Groups[2].Success) return int.Parse(m.Groups[2].Value); // 1.8 -> 8
+            return first;
         }
-        catch { return false; }
+        catch { return -1; }
     }
 
     private static string? FindFile(string root, string fileName)

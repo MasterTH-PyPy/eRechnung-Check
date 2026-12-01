@@ -12,6 +12,9 @@ partial class MainForm
 
     private StatusStrip statusStrip;
     private ToolStripStatusLabel lblStatus;
+    private ToolStripDropDownButton btnLocalSource;
+    private ToolStripMenuItem miLocalZip;
+    private ToolStripMenuItem miLocalFolder;
 
     private SplitContainer split;
 
@@ -48,6 +51,9 @@ partial class MainForm
 
         statusStrip = new StatusStrip();
         lblStatus = new ToolStripStatusLabel();
+        btnLocalSource = new ToolStripDropDownButton();
+        miLocalZip = new ToolStripMenuItem();
+        miLocalFolder = new ToolStripMenuItem();
 
         split = new SplitContainer();
         leftLayout = new TableLayoutPanel();
@@ -101,8 +107,24 @@ partial class MainForm
         lblValidatorStatus.Text = "Validator-Status";
 
         // --- statusStrip ---
-        statusStrip.Items.Add(lblStatus);
+        lblStatus.Spring = true;
+        lblStatus.TextAlign = ContentAlignment.MiddleLeft;
         lblStatus.Text = "Bereit.";
+        statusStrip.Items.Add(lblStatus);
+        statusStrip.Items.Add(btnLocalSource);
+
+        btnLocalSource.Alignment = ToolStripItemAlignment.Right;
+        btnLocalSource.DisplayStyle = ToolStripItemDisplayStyle.Text;
+        btnLocalSource.Text = "Lokale Quelle…";
+        btnLocalSource.ToolTipText =
+            "Für Installationen ohne Internet: Validator + Konfiguration (und optional Java)\r\n" +
+            "aus einer lokalen ZIP-Datei oder einem Ordner einrichten.";
+        miLocalZip.Text = "ZIP-Datei wählen…";
+        miLocalFolder.Text = "Ordner wählen…";
+        miLocalZip.Click += MiLocalZip_Click;
+        miLocalFolder.Click += MiLocalFolder_Click;
+        btnLocalSource.DropDownItems.Add(miLocalZip);
+        btnLocalSource.DropDownItems.Add(miLocalFolder);
 
         // --- split ---
         split.Dock = DockStyle.Fill;
