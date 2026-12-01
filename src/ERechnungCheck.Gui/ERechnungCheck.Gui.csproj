@@ -10,10 +10,16 @@
     <AssemblyName>ERechnungCheck</AssemblyName>
     <RootNamespace>ERechnungCheck.Gui</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Product>eRechnung-Checker</Product>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Product>eRechnung-Checker (Stadt Pfungstadt)</Product>
     <Authors>Rudolf Kasper</Authors>
     <Company>Rudolf Kasper</Company>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Kunden-Icon (Stadt Pfungstadt) auch als Ressource fuer das Fenster-Icon. -->
+    <EmbeddedResource Include="app.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\ERechnungCheck.Core\ERechnungCheck.Core.csproj" />

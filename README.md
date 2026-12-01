@@ -53,6 +53,22 @@ Oder die Solution in Visual Studio öffnen und `ERechnungCheck.Gui` starten.
 Konfiguration und heruntergeladene Werkzeuge liegen unter
 `%AppData%\ERechnungCheck\`.
 
+## Kundenanpassung (Branch `kunde/stadt-pfungstadt`)
+
+Dieser Branch enthält ausschließlich kundenspezifische Erweiterungen gegenüber `main`:
+
+- **Eigenes Fenster-/App-Icon** (Stadt-Pfungstadt-Wappen).
+- **Button „Ablegen ▾“** (oben rechts): legt die aktuell geladene Datei in einen
+  Unterordner eines Netzlaufwerk-Ordners ab.
+  - Ohne hinterlegten Pfad zeigt der Button nur **„Pfad einstellen…“**.
+  - Ist ein Pfad hinterlegt, listet der Button alle Unterordner (als aufklappbaren
+    Baum) auf; ein Klick legt die Datei dort ab. Ganz unten erneut **„Pfad einstellen…“**.
+  - Der Pfad wird in `%AppData%\ERechnungCheck\filing.json` gespeichert.
+
+Technisch sind nur additive Dateien betroffen (`MainForm.Filing.cs`, `Filing/FilingStore.cs`,
+`app.ico`) plus der Icon-Eintrag in der `.csproj` – die gemeinsamen Dateien bleiben unverändert,
+damit Änderungen aus `main` konfliktarm übernommen werden können.
+
 ## Lizenz / Autor
 
 © Rudolf Kasper
