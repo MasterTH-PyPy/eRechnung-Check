@@ -29,7 +29,8 @@ public sealed class EwsMailStore : IMailStore
         else
         {
             log("EWS: Autodiscover …");
-            _svc.AutodiscoverUrl(_a.Username, u => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+            _svc.AutodiscoverUrl(_a.Username, u => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                .GetAwaiter().GetResult();
         }
         log("EWS verbunden.");
     }
@@ -43,7 +44,8 @@ public sealed class EwsMailStore : IMailStore
         try
         {
             var res = _svc!.FindFolders(WellKnownFolderName.Inbox,
-                new SearchFilter.IsEqualTo(FolderSchema.DisplayName, _a.InboxFolder), new FolderView(10));
+                new SearchFilter.IsEqualTo(FolderSchema.DisplayName, _a.InboxFolder), new FolderView(10))
+                .GetAwaiter().GetResult();
             if (res.Folders.Count > 0) return res.Folders[0].Id;
         }
         catch (Exception ex) { log("EWS: Ordnersuche fehlgeschlagen: " + ex.Message); }
@@ -63,7 +65,7 @@ public sealed class EwsMailStore : IMailStore
         };
         view.OrderBy.Add(ItemSchema.DateTimeReceived, SortDirection.Descending);
 
-        var find = _svc.FindItems(ResolveInbox(log), view);
+        var find = _svc.FindItems(ResolveInbox(log), view).GetAwaiter().GetResult();
         foreach (var item in find)
         {
             item.TryGetProperty(EmailMessageSchema.InternetMessageId, out string? msgId);
@@ -88,7 +90,8 @@ public sealed class EwsMailStore : IMailStore
 
     public MimeMessage Fetch(MailRef r)
     {
-        var email = EmailMessage.Bind(_svc!, new ItemId(r.BackendId), new PropertySet(ItemSchema.MimeContent));
+        var email = EmailMessage.Bind(_svc!, new ItemId(r.BackendId), new PropertySet(ItemSchema.MimeContent))
+            .GetAwaiter().GetResult();
         return MimeMessage.Load(new MemoryStream(email.MimeContent.Content));
     }
 
@@ -97,10 +100,11 @@ public sealed class EwsMailStore : IMailStore
         try
         {
             var item = Item.Bind(_svc!, new ItemId(r.BackendId),
-                new PropertySet(BasePropertySet.IdOnly, ItemSchema.Categories));
+                new PropertySet(BasePropertySet.IdOnly, ItemSchema.Categories))
+                .GetAwaiter().GetResult();
             item.Categories.Add(valid ? _a.ProcessedKeyword : _a.InvalidKeyword);
             if (!valid) item.Flag = new Flag { FlagStatus = ItemFlagStatus.Flagged };
-            item.Update(ConflictResolutionMode.AutoResolve);
+            item.Update(ConflictResolutionMode.AutoResolve).GetAwaiter().GetResult();
         }
         catch (Exception ex) { log("EWS-Markierung nicht gesetzt: " + ex.Message); }
     }

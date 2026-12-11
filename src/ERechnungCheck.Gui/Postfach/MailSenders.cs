@@ -50,7 +50,8 @@ public sealed class EwsMailSender : IMailSender
             Credentials = new WebCredentials(_a.Username, _a.Password)
         };
         if (!string.IsNullOrWhiteSpace(_a.EwsUrl)) svc.Url = new Uri(_a.EwsUrl);
-        else svc.AutodiscoverUrl(_a.Username, u => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+        else svc.AutodiscoverUrl(_a.Username, u => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                .GetAwaiter().GetResult();
 
         var email = new EmailMessage(svc)
         {
@@ -58,7 +59,7 @@ public sealed class EwsMailSender : IMailSender
             Body = new MessageBody(m.IsHtml ? BodyType.HTML : BodyType.Text, m.BodyText)
         };
         email.ToRecipients.Add(m.ToAddress);
-        email.SendAndSaveCopy();
+        email.SendAndSaveCopy().GetAwaiter().GetResult();
         log("EWS: Mail gesendet an " + m.ToAddress);
     }
 }

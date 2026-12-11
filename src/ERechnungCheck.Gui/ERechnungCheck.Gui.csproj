@@ -43,10 +43,11 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.*" />
     <!-- Token-Beschaffung fuer Microsoft Graph (M365); Graph-Zugriff selbst via REST/HttpClient. -->
     <PackageReference Include="Azure.Identity" Version="1.*" />
-    <!-- Native Exchange-Anbindung (On-Prem / EWS). Community-Port der EWS Managed API. -->
+    <!-- Native Exchange-Anbindung (On-Prem / EWS). Community-Port der EWS Managed API
+         (asynchron – die Service-Aufrufe liefern Task und werden synchron abgewartet). -->
     <PackageReference Include="Microsoft.Exchange.WebServices.NETStandard" Version="1.0.*" />
-    <!-- Passwoerter/Secrets verschluesselt im Benutzerprofil ablegen (DPAPI). -->
-    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.*" />
+    <!-- Hinweis: System.Security.Cryptography.ProtectedData (DPAPI) ist unter net10 bereits
+         vom Framework bereitgestellt (NU1510) und wird daher NICHT explizit referenziert. -->
   </ItemGroup>
 
   <ItemGroup>
