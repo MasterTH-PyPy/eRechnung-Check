@@ -338,7 +338,7 @@ public sealed class PostfachForm : Form
         _grid.CurrentCellDirtyStateChanged += (_, _) => { if (_grid.IsCurrentCellDirty) _grid.CommitEdit(DataGridViewDataErrorContexts.Commit); };
         _grid.SelectionChanged += (_, _) => PreviewCurrent();
 
-        _batchSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterWidth = 6, Panel2MinSize = 260 };
+        _batchSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterWidth = 6 };
         var previewBar = new Label { Dock = DockStyle.Top, Height = 24, Text = "Vorschau (Anhang)", Padding = new Padding(6, 4, 0, 0), ForeColor = Color.Gray };
         _preview = new Microsoft.Web.WebView2.WinForms.WebView2 { Dock = DockStyle.Fill };
         _batchSplit.Panel1.Controls.Add(_grid);
@@ -693,9 +693,12 @@ public sealed class PostfachForm : Form
         try
         {
             int w = _batchSplit.Width;
-            if (w > 640) _batchSplit.SplitterDistance = Math.Clamp(w - 440, 240, w - _batchSplit.Panel2MinSize - 1);
+            if (w < 640) return; // zu schmal – Standard behalten
+            // Erst Distanz setzen (Panel2MinSize noch Default), dann MinSize anheben.
+            _batchSplit.SplitterDistance = Math.Clamp(w - 440, 240, w - 260);
+            _batchSplit.Panel2MinSize = 260;
         }
-        catch { /* zu schmal – Standard */ }
+        catch { /* Standard behalten */ }
     }
 
     private async Task InitPreviewAsync()
