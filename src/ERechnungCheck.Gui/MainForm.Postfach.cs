@@ -17,7 +17,7 @@ public partial class MainForm
         };
         int ablegenLeft = _btnFile?.Left ?? (topBar.Width - 8);
         _btnPostfach.Location = new Point(ablegenLeft - _btnPostfach.Width - 6, 9);
-        _btnPostfach.Click += (_, _) => { using var f = new PostfachForm(); f.ShowDialog(this); };
+        _btnPostfach.Click += (_, _) => { using var f = new PostfachForm { Icon = Icon }; f.ShowDialog(this); };
         topBar.Controls.Add(_btnPostfach);
         _btnPostfach.BringToFront();
         tip.SetToolTip(_btnPostfach,
