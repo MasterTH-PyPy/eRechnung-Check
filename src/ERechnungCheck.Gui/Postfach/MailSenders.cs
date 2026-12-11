@@ -17,7 +17,8 @@ public sealed class SmtpMailSender : IMailSender
 
     public void Send(OutgoingMail m, Action<string> log)
     {
-        string from = string.IsNullOrWhiteSpace(_a.FromAddress) ? _a.Username : _a.FromAddress;
+        string from = !string.IsNullOrWhiteSpace(_a.FromAddress) ? _a.FromAddress
+                    : !string.IsNullOrWhiteSpace(_a.MailboxEmail) ? _a.MailboxEmail : _a.Username;
         var msg = new MimeMessage();
         msg.From.Add(new MailboxAddress(string.IsNullOrWhiteSpace(_a.FromName) ? from : _a.FromName, from));
         msg.To.Add(new MailboxAddress(m.ToName ?? m.ToAddress, m.ToAddress));
@@ -30,7 +31,7 @@ public sealed class SmtpMailSender : IMailSender
         using var client = new SmtpClient();
         client.Connect(_a.SmtpHost, _a.SmtpPort,
             _a.SmtpStartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.SslOnConnect);
-        client.Authenticate(_a.Username, _a.Password);
+        client.Authenticate(_a.LoginUser, _a.Password);
         client.Send(msg);
         client.Disconnect(true);
         log("SMTP: Mail gesendet an " + m.ToAddress);
@@ -47,10 +48,16 @@ public sealed class EwsMailSender : IMailSender
     {
         var svc = new ExchangeService(ExchangeVersion.Exchange2013_SP1)
         {
-            Credentials = new WebCredentials(_a.Username, _a.Password)
+            Credentials = string.IsNullOrWhiteSpace(_a.Domain)
+                ? new WebCredentials(_a.Username, _a.Password)
+                : new WebCredentials(_a.Username, _a.Password, _a.Domain)
         };
         if (!string.IsNullOrWhiteSpace(_a.EwsUrl)) svc.Url = new Uri(_a.EwsUrl);
-        else svc.AutodiscoverUrl(_a.Username, u => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+        else
+        {
+            string disco = string.IsNullOrWhiteSpace(_a.MailboxEmail) ? _a.Username : _a.MailboxEmail;
+            svc.AutodiscoverUrl(disco, u => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+        }
 
         var email = new EmailMessage(svc)
         {

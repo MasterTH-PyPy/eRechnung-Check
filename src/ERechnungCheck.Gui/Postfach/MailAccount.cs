@@ -26,7 +26,15 @@ public sealed class MailAccount
     public string Host { get; set; } = "";
     public int Port { get; set; } = 993;
     public bool UseSsl { get; set; } = true;
+
+    /// <summary>Anmelde-Benutzername (kann sich von der E-Mail-Adresse unterscheiden, z. B. DOMAIN\user).</summary>
     public string Username { get; set; } = "";
+
+    /// <summary>Windows-/NTLM-Domäne (EWS: eigenes Credential-Feld; IMAP/POP: wird als DOMÄNE\Benutzer verwendet).</summary>
+    public string Domain { get; set; } = "";
+
+    /// <summary>E-Mail-/Postfachadresse (fuer EWS-Autodiscover und als Absender), falls abweichend vom Login.</summary>
+    public string MailboxEmail { get; set; } = "";
 
     /// <summary>Posteingangs-Ordner (IMAP/EWS/Graph). Leer = Standard-Inbox.</summary>
     public string InboxFolder { get; set; } = "INBOX";
@@ -61,6 +69,12 @@ public sealed class MailAccount
     // --- verschluesselte Secrets (DPAPI, base64) ---
     public string? PasswordEnc { get; set; }
     public string? ClientSecretEnc { get; set; }
+
+    /// <summary>Login-Name fuer IMAP/POP: bei gesetzter Domäne als DOMÄNE\Benutzer (sofern nicht schon \ oder @ enthalten).</summary>
+    [JsonIgnore]
+    public string LoginUser =>
+        (!string.IsNullOrWhiteSpace(Domain) && !Username.Contains('\\') && !Username.Contains('@'))
+            ? $"{Domain}\\{Username}" : Username;
 
     [JsonIgnore] public string Password { get => Unprotect(PasswordEnc); set => PasswordEnc = Protect(value); }
     [JsonIgnore] public string ClientSecret { get => Unprotect(ClientSecretEnc); set => ClientSecretEnc = Protect(value); }

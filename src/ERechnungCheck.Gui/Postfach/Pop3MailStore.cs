@@ -21,7 +21,7 @@ public sealed class Pop3MailStore : IMailStore
         log($"POP3 verbinde {_a.Host}:{_a.Port} …");
         _client.Connect(_a.Host, _a.Port,
             _a.UseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable);
-        _client.Authenticate(_a.Username, _a.Password);
+        _client.Authenticate(_a.LoginUser, _a.Password);
         log($"POP3 verbunden – {_client.Count} Nachrichten.");
     }
 

@@ -19,7 +19,9 @@ public sealed class EwsMailStore : IMailStore
     {
         _svc = new ExchangeService(ExchangeVersion.Exchange2013_SP1)
         {
-            Credentials = new WebCredentials(_a.Username, _a.Password)
+            Credentials = string.IsNullOrWhiteSpace(_a.Domain)
+                ? new WebCredentials(_a.Username, _a.Password)
+                : new WebCredentials(_a.Username, _a.Password, _a.Domain)
         };
         if (!string.IsNullOrWhiteSpace(_a.EwsUrl))
         {
@@ -28,8 +30,9 @@ public sealed class EwsMailStore : IMailStore
         }
         else
         {
-            log("EWS: Autodiscover …");
-            _svc.AutodiscoverUrl(_a.Username, u => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+            string disco = string.IsNullOrWhiteSpace(_a.MailboxEmail) ? _a.Username : _a.MailboxEmail;
+            log("EWS: Autodiscover (" + disco + ") …");
+            _svc.AutodiscoverUrl(disco, u => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
         }
         log("EWS verbunden.");
     }

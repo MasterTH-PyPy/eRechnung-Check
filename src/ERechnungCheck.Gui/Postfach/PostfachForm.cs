@@ -19,7 +19,8 @@ public sealed class PostfachForm : Form
 
     // Konto-Felder
     private ComboBox _cboProtocol = null!;
-    private TextBox _host = null!, _port = null!, _user = null!, _pass = null!, _inbox = null!;
+    private TextBox _host = null!, _port = null!, _user = null!, _pass = null!, _inbox = null!, _email = null!, _domain = null!;
+    private bool _loading;
     private CheckBox _ssl = null!;
     private TextBox _smtpHost = null!, _smtpPort = null!, _fromAddr = null!, _fromName = null!;
     private CheckBox _smtpTls = null!;
@@ -75,15 +76,18 @@ public sealed class PostfachForm : Form
         Section(t, "Protokoll");
         _cboProtocol = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
         _cboProtocol.Items.AddRange(new object[] { "IMAP", "POP3", "Exchange (EWS, On-Prem)", "Microsoft 365 (Graph)" });
-        _cboProtocol.SelectedIndexChanged += (_, _) => UpdateFieldEnablement();
+        _cboProtocol.SelectedIndexChanged += (_, _) => OnProtocolChanged();
         AddRow(t, "Protokoll", _cboProtocol);
 
         Section(t, "Server (IMAP/POP3)");
         _host = AddText(t, "Host", "");
         _port = AddText(t, "Port", "993");
         _ssl = AddCheck(t, "SSL/TLS", true);
-        _user = AddText(t, "Benutzer", "");
+        _ssl.CheckedChanged += (_, _) => ApplyDefaultPort();
+        _user = AddText(t, "Benutzer (Login)", "");
         _pass = AddText(t, "Passwort", "", pwd: true);
+        _domain = AddText(t, "Domäne (optional, EWS/NTLM)", "");
+        _email = AddText(t, "E-Mail-Adresse (Postfach)", "");
         _inbox = AddText(t, "Ordner (Inbox)", "INBOX");
 
         Section(t, "Versand (SMTP – nur bei IMAP/POP3)");
@@ -117,7 +121,7 @@ public sealed class PostfachForm : Form
         var save = new Button { Text = "Speichern", Width = 120, Height = 30 };
         save.Click += (_, _) => SaveAccount();
         var test = new Button { Text = "Verbindung testen", Width = 150, Height = 30 };
-        test.Click += (_, _) => TestConnection();
+        test.Click += (_, _) => TestConnection(test);
         buttons.Controls.Add(save);
         buttons.Controls.Add(test);
 
@@ -167,9 +171,13 @@ public sealed class PostfachForm : Form
 
     private void LoadAccountIntoFields()
     {
+        _loading = true;
         _cboProtocol.SelectedIndex = (int)_acct.Protocol;
-        _host.Text = _acct.Host; _port.Text = _acct.Port.ToString(); _ssl.Checked = _acct.UseSsl;
+        _ssl.Checked = _acct.UseSsl;
+        _host.Text = _acct.Host; _port.Text = _acct.Port.ToString();
         _user.Text = _acct.Username; _pass.Text = _acct.Password; _inbox.Text = _acct.InboxFolder;
+        _domain.Text = _acct.Domain;
+        _email.Text = _acct.MailboxEmail;
         _smtpHost.Text = _acct.SmtpHost; _smtpPort.Text = _acct.SmtpPort.ToString(); _smtpTls.Checked = _acct.SmtpStartTls;
         _fromAddr.Text = _acct.FromAddress; _fromName.Text = _acct.FromName;
         _ewsUrl.Text = _acct.EwsUrl;
@@ -178,6 +186,7 @@ public sealed class PostfachForm : Form
         if (!string.IsNullOrWhiteSpace(_acct.MovedFolder)) _moveFolder.Items.Add(_acct.MovedFolder);
         _moveFolder.Text = _acct.MovedFolder;
         _batchTarget.Text = FilingStore.LoadBatchRoot() ?? "";
+        _loading = false;
     }
 
     private void ReadFieldsIntoAccount()
@@ -188,6 +197,8 @@ public sealed class PostfachForm : Form
         _acct.UseSsl = _ssl.Checked;
         _acct.Username = _user.Text.Trim();
         _acct.Password = _pass.Text;
+        _acct.Domain = _domain.Text.Trim();
+        _acct.MailboxEmail = _email.Text.Trim();
         _acct.InboxFolder = _inbox.Text.Trim();
         _acct.SmtpHost = _smtpHost.Text.Trim();
         _acct.SmtpPort = int.TryParse(_smtpPort.Text, out var sp) ? sp : _acct.SmtpPort;
@@ -204,13 +215,32 @@ public sealed class PostfachForm : Form
         _acct.MovedFolder = _moveFolder.Text.Trim();
     }
 
+    private void OnProtocolChanged()
+    {
+        UpdateFieldEnablement();
+        ApplyDefaultPort();
+    }
+
+    /// <summary>Setzt beim Umschalten den Standard-Port (IMAP/POP3); bei Exchange/Graph ist der Port irrelevant.</summary>
+    private void ApplyDefaultPort()
+    {
+        if (_loading) return;
+        var p = (MailProtocol)Math.Max(0, _cboProtocol.SelectedIndex);
+        if (p == MailProtocol.Imap) _port.Text = _ssl.Checked ? "993" : "143";
+        else if (p == MailProtocol.Pop3) _port.Text = _ssl.Checked ? "995" : "110";
+        // Exchange/Graph: kein IMAP/POP-Port – Feld ist deaktiviert, Wert wird ignoriert.
+    }
+
     private void UpdateFieldEnablement()
     {
         var p = (MailProtocol)Math.Max(0, _cboProtocol.SelectedIndex);
         bool imapPop = p is MailProtocol.Imap or MailProtocol.Pop3;
         foreach (var c in new[] { _host, _port, _user, _inbox }) c.Enabled = imapPop || p == MailProtocol.Exchange;
+        _host.Enabled = _port.Enabled = imapPop;
+        _email.Enabled = imapPop || p == MailProtocol.Exchange;
         _ssl.Enabled = imapPop;
         _pass.Enabled = imapPop || p == MailProtocol.Exchange;
+        _domain.Enabled = imapPop || p == MailProtocol.Exchange;
         foreach (var c in new[] { _smtpHost, _smtpPort, _fromAddr }) c.Enabled = imapPop;
         _smtpTls.Enabled = imapPop;
         _ewsUrl.Enabled = p == MailProtocol.Exchange;
@@ -261,15 +291,37 @@ public sealed class PostfachForm : Form
             "Gespeichert", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
-    private void TestConnection()
+    private void TestConnection(Button? btn = null)
     {
         ReadFieldsIntoAccount();
-        RunBackground("Verbindungstest …", log =>
+        if (btn is not null) { btn.Enabled = false; btn.Text = "Test läuft …"; }
+        var lines = new List<string>();
+        void Cap(string s) { lock (lines) lines.Add(s); Log(s); }
+
+        Task.Run(() =>
         {
-            using var store = MailBackendFactory.CreateStore(_acct);
-            store.Connect(log);
-            var refs = store.ListInbox(_ => false, 1, log);
-            log("✓ Verbindung ok.");
+            string? err = null;
+            try
+            {
+                using var store = MailBackendFactory.CreateStore(_acct);
+                store.Connect(Cap);
+                var refs = store.ListInbox(_ => false, 1, Cap);
+                Cap($"✓ Verbindung ok ({refs.Count} Testnachricht gelesen).");
+            }
+            catch (Exception ex) { err = ex.Message; Cap("✗ " + ex.Message); }
+
+            BeginInvoke(() =>
+            {
+                if (btn is not null) { btn.Enabled = true; btn.Text = "Verbindung testen"; }
+                string detail;
+                lock (lines) detail = string.Join(Environment.NewLine, lines);
+                if (err is null)
+                    MessageBox.Show(this, "Verbindung erfolgreich.\r\n\r\n" + detail,
+                        "Verbindungstest", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else
+                    MessageBox.Show(this, "Verbindung fehlgeschlagen:\r\n" + err + "\r\n\r\n" + detail,
+                        "Verbindungstest", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            });
         });
     }
 

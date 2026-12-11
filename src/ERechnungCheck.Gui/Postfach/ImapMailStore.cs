@@ -20,7 +20,7 @@ public sealed class ImapMailStore : IMailStore
         log($"IMAP verbinde {_a.Host}:{_a.Port} …");
         _client.Connect(_a.Host, _a.Port,
             _a.UseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable);
-        _client.Authenticate(_a.Username, _a.Password);
+        _client.Authenticate(_a.LoginUser, _a.Password);
 
         _inbox = string.IsNullOrWhiteSpace(_a.InboxFolder) ||
                  _a.InboxFolder.Equals("INBOX", StringComparison.OrdinalIgnoreCase)
