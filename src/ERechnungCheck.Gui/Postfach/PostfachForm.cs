@@ -1,5 +1,6 @@
 using ERechnungCheck.Core.Config;
 using ERechnungCheck.Gui.Filing;
+using Microsoft.Web.WebView2.Core;
 
 namespace ERechnungCheck.Gui.Postfach;
 
@@ -35,6 +36,10 @@ public sealed class PostfachForm : Form
     private TextBox _log = null!;
     private DataGridView _grid = null!;
     private Button _btnFetch = null!, _btnProcess = null!;
+    private SplitContainer _batchSplit = null!;
+    private Microsoft.Web.WebView2.WinForms.WebView2 _preview = null!;
+    private bool _previewReady;
+    private string? _pendingPreview;
 
     // Lieferanten
     private DataGridView _supGrid = null!;
@@ -61,6 +66,8 @@ public sealed class PostfachForm : Form
 
         LoadAccountIntoFields();
         UpdateFieldEnablement();
+
+        Shown += async (_, _) => { SetBatchSplitter(); await InitPreviewAsync(); };
     }
 
     // ----------------------------------------------------------------- Konto-Tab
@@ -329,6 +336,14 @@ public sealed class PostfachForm : Form
         _grid.Columns.Add("note", "Hinweis");
         foreach (DataGridViewColumn c in _grid.Columns) if (c.Name != "sel") c.ReadOnly = true;
         _grid.CurrentCellDirtyStateChanged += (_, _) => { if (_grid.IsCurrentCellDirty) _grid.CommitEdit(DataGridViewDataErrorContexts.Commit); };
+        _grid.SelectionChanged += (_, _) => PreviewCurrent();
+
+        _batchSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterWidth = 6, Panel2MinSize = 260 };
+        var previewBar = new Label { Dock = DockStyle.Top, Height = 24, Text = "Vorschau (Anhang)", Padding = new Padding(6, 4, 0, 0), ForeColor = Color.Gray };
+        _preview = new Microsoft.Web.WebView2.WinForms.WebView2 { Dock = DockStyle.Fill };
+        _batchSplit.Panel1.Controls.Add(_grid);
+        _batchSplit.Panel2.Controls.Add(_preview);
+        _batchSplit.Panel2.Controls.Add(previewBar);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, Padding = new Padding(8) };
         var btnAll = new Button { Text = "Alle prüfbaren markieren", Width = 180, Height = 28 };
@@ -355,7 +370,7 @@ public sealed class PostfachForm : Form
             BackColor = Color.FromArgb(248, 248, 248)
         };
 
-        page.Controls.Add(_grid);
+        page.Controls.Add(_batchSplit);
         page.Controls.Add(actions);
         page.Controls.Add(_log);
         page.Controls.Add(top);
@@ -669,6 +684,45 @@ public sealed class PostfachForm : Form
         page.Controls.Add(bar);
         page.Controls.Add(top);
         return page;
+    }
+
+    // ----------------------------------------------------------------- Vorschau
+
+    private void SetBatchSplitter()
+    {
+        try
+        {
+            int w = _batchSplit.Width;
+            if (w > 640) _batchSplit.SplitterDistance = Math.Clamp(w - 440, 240, w - _batchSplit.Panel2MinSize - 1);
+        }
+        catch { /* zu schmal – Standard */ }
+    }
+
+    private async Task InitPreviewAsync()
+    {
+        try
+        {
+            string udf = Path.Combine(CheckConfig.AppDir, "WebView2");
+            Directory.CreateDirectory(udf);
+            var env = await CoreWebView2Environment.CreateAsync(null, udf);
+            await _preview.EnsureCoreWebView2Async(env);
+            _previewReady = true;
+            if (_pendingPreview is not null) { NavigatePreview(_pendingPreview); _pendingPreview = null; }
+        }
+        catch (Exception ex) { Log("Vorschau (WebView2) nicht verfügbar: " + ex.Message); }
+    }
+
+    private void PreviewCurrent()
+    {
+        var it = CurrentItem();
+        if (it?.FileToStore is { } f && File.Exists(f)) NavigatePreview(f);
+    }
+
+    private void NavigatePreview(string path)
+    {
+        if (!_previewReady || _preview.CoreWebView2 is null) { _pendingPreview = path; return; }
+        try { _preview.CoreWebView2.Navigate(new Uri(Path.GetFullPath(path)).AbsoluteUri); }
+        catch (Exception ex) { Log("Vorschau fehlgeschlagen: " + ex.Message); }
     }
 
     // ----------------------------------------------------------------- Log
