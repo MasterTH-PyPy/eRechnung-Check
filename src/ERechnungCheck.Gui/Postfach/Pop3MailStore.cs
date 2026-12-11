@@ -73,6 +73,11 @@ public sealed class Pop3MailStore : IMailStore
     public void MarkProcessed(MailRef r, bool valid, Action<string> log)
         => log("POP3: keine serverseitigen Flags – Status wird nur in der DB geführt.");
 
+    public IReadOnlyList<string> ListFolders(Action<string> log) => Array.Empty<string>();
+
+    public void MoveTo(MailRef r, string folderName, Action<string> log)
+        => log("POP3: Verschieben nicht möglich (keine Ordner).");
+
     public void Dispose()
     {
         try { _client?.Disconnect(true); } catch { }

@@ -72,6 +72,40 @@ public sealed class ImapMailStore : IMailStore
         catch (Exception ex) { log("IMAP-Markierung nicht gesetzt: " + ex.Message); }
     }
 
+    public IReadOnlyList<string> ListFolders(Action<string> log)
+    {
+        var names = new List<string>();
+        if (_client is null) return names;
+        try
+        {
+            foreach (var ns in _client.PersonalNamespaces)
+                foreach (var f in _client.GetFolders(ns))
+                    names.Add(f.FullName);
+        }
+        catch (Exception ex) { log("IMAP-Ordnerliste: " + ex.Message); }
+        return names;
+    }
+
+    public void MoveTo(MailRef r, string folderName, Action<string> log)
+    {
+        try
+        {
+            var dest = GetOrCreateFolder(folderName);
+            _inbox!.MoveTo(new UniqueId(uint.Parse(r.BackendId)), dest);
+        }
+        catch (Exception ex) { log("IMAP-Verschieben fehlgeschlagen: " + ex.Message); }
+    }
+
+    private IMailFolder GetOrCreateFolder(string name)
+    {
+        try { return _client!.GetFolder(name); }
+        catch (FolderNotFoundException)
+        {
+            var root = _client!.GetFolder(_client.PersonalNamespaces[0]);
+            return root.Create(name, isMessageFolder: true);
+        }
+    }
+
     public void Dispose()
     {
         try { _inbox?.Close(false); } catch { }

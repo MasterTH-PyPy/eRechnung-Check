@@ -108,5 +108,43 @@ public sealed class EwsMailStore : IMailStore
         catch (Exception ex) { log("EWS-Markierung nicht gesetzt: " + ex.Message); }
     }
 
+    public IReadOnlyList<string> ListFolders(Action<string> log)
+    {
+        var names = new List<string>();
+        if (_svc is null) return names;
+        try
+        {
+            var res = _svc.FindFolders(WellKnownFolderName.MsgFolderRoot,
+                new FolderView(500) { Traversal = FolderTraversal.Deep }).GetAwaiter().GetResult();
+            foreach (var f in res.Folders) names.Add(f.DisplayName);
+        }
+        catch (Exception ex) { log("EWS-Ordnerliste: " + ex.Message); }
+        return names;
+    }
+
+    public void MoveTo(MailRef r, string folderName, Action<string> log)
+    {
+        try
+        {
+            var folderId = ResolveOrCreateFolder(folderName);
+            var item = Item.Bind(_svc!, new ItemId(r.BackendId), new PropertySet(BasePropertySet.IdOnly))
+                .GetAwaiter().GetResult();
+            item.Move(folderId).GetAwaiter().GetResult();
+        }
+        catch (Exception ex) { log("EWS-Verschieben fehlgeschlagen: " + ex.Message); }
+    }
+
+    private FolderId ResolveOrCreateFolder(string name)
+    {
+        var res = _svc!.FindFolders(WellKnownFolderName.MsgFolderRoot,
+            new SearchFilter.IsEqualTo(FolderSchema.DisplayName, name),
+            new FolderView(10) { Traversal = FolderTraversal.Deep }).GetAwaiter().GetResult();
+        if (res.Folders.Count > 0) return res.Folders[0].Id;
+
+        var folder = new Folder(_svc) { DisplayName = name };
+        folder.Save(WellKnownFolderName.MsgFolderRoot).GetAwaiter().GetResult();
+        return folder.Id;
+    }
+
     public void Dispose() => _svc = null;
 }

@@ -42,6 +42,13 @@ public interface IMailStore : IDisposable
     /// <summary>Serverseitige Markierung setzen (sofern das Protokoll es erlaubt).
     /// <paramref name="valid"/>=false => rot markieren (Pruefung fehlgeschlagen).</summary>
     void MarkProcessed(MailRef r, bool valid, Action<string> log);
+
+    /// <summary>Vorhandene Ordner des Postfachs (fuer die Ordnerauswahl). POP3: leer.</summary>
+    IReadOnlyList<string> ListFolders(Action<string> log);
+
+    /// <summary>Nachricht in den angegebenen Postfach-Ordner verschieben (wird bei Bedarf angelegt).
+    /// POP3 unterstuetzt kein Verschieben.</summary>
+    void MoveTo(MailRef r, string folderName, Action<string> log);
 }
 
 /// <summary>Versand ausgehender Mails (Kunden-Benachrichtigung).</summary>

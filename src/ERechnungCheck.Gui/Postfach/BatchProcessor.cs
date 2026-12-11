@@ -81,6 +81,13 @@ public sealed class BatchProcessor
             }
             store.MarkProcessed(r, valid, log);
             log(valid ? "  ✓ KoSIT konform" : "  ✗ KoSIT nicht konform (rot markiert)");
+
+            // Erledigte Mails (KoSIT ok UND abgelegt) in den konfigurierten Postfach-Ordner verschieben.
+            if (valid && filed is not null && !string.IsNullOrWhiteSpace(_a.MovedFolder))
+            {
+                store.MoveTo(r, _a.MovedFolder, log);
+                log("  → verschoben nach: " + _a.MovedFolder);
+            }
         }
         else if (candidates.Any(c => c.IsPdf))
         {

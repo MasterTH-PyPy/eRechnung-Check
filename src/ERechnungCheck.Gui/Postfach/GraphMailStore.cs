@@ -110,5 +110,63 @@ public sealed class GraphMailStore : IMailStore
         catch (Exception ex) { log("Graph-Markierung nicht gesetzt: " + ex.Message); }
     }
 
+    public IReadOnlyList<string> ListFolders(Action<string> log)
+    {
+        var names = new List<string>();
+        if (_http is null) return names;
+        try
+        {
+            using var resp = _http.GetAsync($"users/{Mbx}/mailFolders?$top=200&$select=id,displayName")
+                .GetAwaiter().GetResult();
+            string json = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            if (!resp.IsSuccessStatusCode) { log($"Graph-Ordnerliste {(int)resp.StatusCode}"); return names; }
+            using var doc = JsonDocument.Parse(json);
+            foreach (var f in doc.RootElement.GetProperty("value").EnumerateArray())
+                if (f.TryGetProperty("displayName", out var dn) && dn.GetString() is { } s) names.Add(s);
+        }
+        catch (Exception ex) { log("Graph-Ordnerliste: " + ex.Message); }
+        return names;
+    }
+
+    public void MoveTo(MailRef r, string folderName, Action<string> log)
+    {
+        try
+        {
+            string? folderId = ResolveFolderId(folderName) ?? CreateFolder(folderName);
+            if (folderId is null) { log("Graph: Zielordner konnte nicht ermittelt/angelegt werden."); return; }
+
+            string body = $"{{\"destinationId\":{JsonSerializer.Serialize(folderId)}}}";
+            using var resp = _http!.PostAsync($"users/{Mbx}/messages/{Uri.EscapeDataString(r.BackendId)}/move",
+                new StringContent(body, Encoding.UTF8, "application/json")).GetAwaiter().GetResult();
+            if (!resp.IsSuccessStatusCode) log($"Graph-Verschieben fehlgeschlagen: {(int)resp.StatusCode}");
+        }
+        catch (Exception ex) { log("Graph-Verschieben fehlgeschlagen: " + ex.Message); }
+    }
+
+    private string? ResolveFolderId(string name)
+    {
+        using var resp = _http!.GetAsync($"users/{Mbx}/mailFolders?$top=200&$select=id,displayName")
+            .GetAwaiter().GetResult();
+        if (!resp.IsSuccessStatusCode) return null;
+        string json = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+        using var doc = JsonDocument.Parse(json);
+        foreach (var f in doc.RootElement.GetProperty("value").EnumerateArray())
+            if (f.TryGetProperty("displayName", out var dn) &&
+                string.Equals(dn.GetString(), name, StringComparison.OrdinalIgnoreCase))
+                return f.GetProperty("id").GetString();
+        return null;
+    }
+
+    private string? CreateFolder(string name)
+    {
+        string body = $"{{\"displayName\":{JsonSerializer.Serialize(name)}}}";
+        using var resp = _http!.PostAsync($"users/{Mbx}/mailFolders",
+            new StringContent(body, Encoding.UTF8, "application/json")).GetAwaiter().GetResult();
+        if (!resp.IsSuccessStatusCode) return null;
+        string json = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("id", out var id) ? id.GetString() : null;
+    }
+
     public void Dispose() => _http?.Dispose();
 }

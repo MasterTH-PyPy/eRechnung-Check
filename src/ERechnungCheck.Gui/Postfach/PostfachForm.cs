@@ -26,6 +26,7 @@ public sealed class PostfachForm : Form
     private TextBox _ewsUrl = null!;
     private TextBox _tenant = null!, _clientId = null!, _clientSecret = null!, _mailbox = null!;
     private TextBox _kwProcessed = null!, _kwInvalid = null!;
+    private ComboBox _moveFolder = null!;
 
     // Batch
     private NumericUpDown _maxCount = null!;
@@ -105,6 +106,13 @@ public sealed class PostfachForm : Form
         _kwProcessed = AddText(t, "Verarbeitet", "Verarbeitet");
         _kwInvalid = AddText(t, "Prüfung fehlgeschlagen", "Pruefung-Fehler");
 
+        Section(t, "Erledigte Mails verschieben (KoSIT ok + abgelegt; nicht bei POP3)");
+        _moveFolder = new ComboBox { Width = 380, DropDownStyle = ComboBoxStyle.DropDown };
+        AddRow(t, "Zielordner im Postfach (leer = nicht verschieben)", _moveFolder);
+        var btnLoadFolders = new Button { Text = "Ordner aus Postfach laden", Width = 220, Height = 26 };
+        btnLoadFolders.Click += (_, _) => LoadMailFolders();
+        AddRow(t, "", btnLoadFolders);
+
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(8) };
         var save = new Button { Text = "Speichern", Width = 120, Height = 30 };
         save.Click += (_, _) => SaveAccount();
@@ -167,6 +175,8 @@ public sealed class PostfachForm : Form
         _ewsUrl.Text = _acct.EwsUrl;
         _tenant.Text = _acct.TenantId; _clientId.Text = _acct.ClientId; _clientSecret.Text = _acct.ClientSecret; _mailbox.Text = _acct.Mailbox;
         _kwProcessed.Text = _acct.ProcessedKeyword; _kwInvalid.Text = _acct.InvalidKeyword;
+        if (!string.IsNullOrWhiteSpace(_acct.MovedFolder)) _moveFolder.Items.Add(_acct.MovedFolder);
+        _moveFolder.Text = _acct.MovedFolder;
         _batchTarget.Text = FilingStore.LoadBatchRoot() ?? "";
     }
 
@@ -191,6 +201,7 @@ public sealed class PostfachForm : Form
         _acct.Mailbox = _mailbox.Text.Trim();
         _acct.ProcessedKeyword = _kwProcessed.Text.Trim();
         _acct.InvalidKeyword = _kwInvalid.Text.Trim();
+        _acct.MovedFolder = _moveFolder.Text.Trim();
     }
 
     private void UpdateFieldEnablement()
@@ -204,6 +215,41 @@ public sealed class PostfachForm : Form
         _smtpTls.Enabled = imapPop;
         _ewsUrl.Enabled = p == MailProtocol.Exchange;
         foreach (var c in new[] { _tenant, _clientId, _clientSecret, _mailbox }) c.Enabled = p == MailProtocol.Graph;
+        _moveFolder.Enabled = p != MailProtocol.Pop3; // POP3 kann nicht verschieben
+    }
+
+    private void LoadMailFolders()
+    {
+        ReadFieldsIntoAccount();
+        if (_acct.Protocol == MailProtocol.Pop3)
+        {
+            MessageBox.Show(this, "POP3 unterstützt keine Ordner.", "Ordner laden",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        Task.Run(() =>
+        {
+            try
+            {
+                using var store = MailBackendFactory.CreateStore(_acct);
+                store.Connect(_ => { });
+                var folders = store.ListFolders(_ => { });
+                BeginInvoke(() =>
+                {
+                    string cur = _moveFolder.Text;
+                    _moveFolder.Items.Clear();
+                    foreach (var f in folders) _moveFolder.Items.Add(f);
+                    _moveFolder.Text = cur;
+                    MessageBox.Show(this, folders.Count + " Ordner geladen.", "Ordner laden",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                });
+            }
+            catch (Exception ex)
+            {
+                BeginInvoke(() => MessageBox.Show(this, ex.Message, "Ordner laden",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error));
+            }
+        });
     }
 
     private void SaveAccount()

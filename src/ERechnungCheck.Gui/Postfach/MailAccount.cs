@@ -54,6 +54,10 @@ public sealed class MailAccount
     public string ProcessedKeyword { get; set; } = "Verarbeitet";
     public string InvalidKeyword { get; set; } = "Pruefung-Fehler";
 
+    /// <summary>Zielordner im Postfach fuer erledigte Mails (KoSIT ok + abgelegt). Leer = nicht verschieben.
+    /// Von POP3 nicht unterstuetzt.</summary>
+    public string MovedFolder { get; set; } = "";
+
     // --- verschluesselte Secrets (DPAPI, base64) ---
     public string? PasswordEnc { get; set; }
     public string? ClientSecretEnc { get; set; }

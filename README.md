@@ -87,6 +87,10 @@ Postfach anbinden und Rechnungen automatisch verarbeiten.
 - **Verarbeitet-Markierung:** eine lokale **SQLite-DB** (`tracking.db`) ist die protokoll­übergreifende
   Wahrheitsquelle (Schlüssel = Message-ID), zusätzlich serverseitige Kategorie/Keyword bei
   IMAP/EWS/Graph. **POP3 kennt keine Server-Flags** – dort nur DB.
+- **Verschieben:** erledigte Mails (KoSIT ok **und** abgelegt) werden – sofern konfiguriert – in
+  einen wählbaren Postfach-Ordner verschoben (Ordner per „Ordner aus Postfach laden" auswählbar,
+  wird bei Bedarf angelegt). Fehlerhafte Mails bleiben rot markiert im Posteingang. **POP3** kann
+  nicht verschieben.
 - **Kein ZUGFeRD/XRechnung:** Vorlagen-Mail an den Kunden (editierbar, Platzhalter) mit der Bitte um
   den Nachweis. Die DB merkt sich je Kunde: **informiert**, **Rückmeldung erhalten** und ob der
   **Empfang einfacher Rechnungen akzeptiert** wird (Standardfrist **01.01.2028**).
