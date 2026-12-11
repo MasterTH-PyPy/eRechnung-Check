@@ -4,9 +4,9 @@ using ERechnungCheck.Gui.Filing;
 namespace ERechnungCheck.Gui.Postfach;
 
 /// <summary>
-/// Postfach-Verarbeitung (Stadt Pfungstadt): Konto einrichten, Posteingang im Batch abrufen,
-/// Rechnungen per KoSIT pruefen, ablegen, rot markieren; Kunden ohne E-Rechnung benachrichtigen
-/// und Rueckmeldungen/Einwilligungen in der DB fuehren.
+/// Postfach-Verarbeitung (Stadt Pfungstadt): Konto einrichten, Posteingang abrufen (markierbare
+/// Liste), ausgewählte Rechnungen per KoSIT prüfen, ablegen, rot markieren, in einen Postfach-Ordner
+/// verschieben; Lieferanten ohne E-Rechnung benachrichtigen und Rückmeldungen in der DB führen.
 /// </summary>
 public sealed class PostfachForm : Form
 {
@@ -15,7 +15,7 @@ public sealed class PostfachForm : Form
     private readonly ValidationConfig _val = CheckConfig.Load().Validation;
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "erc-postfach", Guid.NewGuid().ToString("N"));
 
-    private List<BatchProcessor.BatchItem> _results = new();
+    private const string NoMove = "(nicht verschieben)";
 
     // Konto-Felder
     private ComboBox _cboProtocol = null!;
@@ -27,17 +27,17 @@ public sealed class PostfachForm : Form
     private TextBox _ewsUrl = null!;
     private TextBox _tenant = null!, _clientId = null!, _clientSecret = null!, _mailbox = null!;
     private TextBox _kwProcessed = null!, _kwInvalid = null!;
-    private ComboBox _moveFolder = null!;
 
     // Batch
     private NumericUpDown _maxCount = null!;
     private TextBox _batchTarget = null!;
+    private ComboBox _moveFolder = null!;
     private TextBox _log = null!;
     private DataGridView _grid = null!;
-    private Button _btnRun = null!;
+    private Button _btnFetch = null!, _btnProcess = null!;
 
-    // Kunden
-    private DataGridView _custGrid = null!;
+    // Lieferanten
+    private DataGridView _supGrid = null!;
 
     // Vorlage
     private TextBox _tplSubject = null!, _tplBody = null!;
@@ -46,13 +46,13 @@ public sealed class PostfachForm : Form
     {
         Text = "Postfach-Verarbeitung";
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(1000, 680);
-        MinimumSize = new Size(820, 560);
+        ClientSize = new Size(1040, 700);
+        MinimumSize = new Size(860, 580);
 
         var tabs = new TabControl { Dock = DockStyle.Fill };
         tabs.TabPages.Add(BuildKontoTab());
         tabs.TabPages.Add(BuildBatchTab());
-        tabs.TabPages.Add(BuildKundenTab());
+        tabs.TabPages.Add(BuildLieferantenTab());
         tabs.TabPages.Add(BuildVorlageTab());
         Controls.Add(tabs);
 
@@ -70,7 +70,7 @@ public sealed class PostfachForm : Form
         var page = new TabPage("Konto");
         var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12) };
         var t = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Top };
-        t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180));
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
         t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 420));
 
         Section(t, "Protokoll");
@@ -110,13 +110,6 @@ public sealed class PostfachForm : Form
         _kwProcessed = AddText(t, "Verarbeitet", "Verarbeitet");
         _kwInvalid = AddText(t, "Prüfung fehlgeschlagen", "Pruefung-Fehler");
 
-        Section(t, "Erledigte Mails verschieben (KoSIT ok + abgelegt; nicht bei POP3)");
-        _moveFolder = new ComboBox { Width = 380, DropDownStyle = ComboBoxStyle.DropDown };
-        AddRow(t, "Zielordner im Postfach (leer = nicht verschieben)", _moveFolder);
-        var btnLoadFolders = new Button { Text = "Ordner aus Postfach laden", Width = 220, Height = 26 };
-        btnLoadFolders.Click += (_, _) => LoadMailFolders();
-        AddRow(t, "", btnLoadFolders);
-
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(8) };
         var save = new Button { Text = "Speichern", Width = 120, Height = 30 };
         save.Click += (_, _) => SaveAccount();
@@ -135,13 +128,7 @@ public sealed class PostfachForm : Form
     {
         int r = t.RowCount++;
         t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var l = new Label
-        {
-            Text = title,
-            Font = new Font(Font, FontStyle.Bold),
-            AutoSize = true,
-            Margin = new Padding(0, 12, 0, 4)
-        };
+        var l = new Label { Text = title, Font = new Font(Font, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 12, 0, 4) };
         t.Controls.Add(l, 0, r);
         t.SetColumnSpan(l, 2);
     }
@@ -183,9 +170,12 @@ public sealed class PostfachForm : Form
         _ewsUrl.Text = _acct.EwsUrl;
         _tenant.Text = _acct.TenantId; _clientId.Text = _acct.ClientId; _clientSecret.Text = _acct.ClientSecret; _mailbox.Text = _acct.Mailbox;
         _kwProcessed.Text = _acct.ProcessedKeyword; _kwInvalid.Text = _acct.InvalidKeyword;
-        if (!string.IsNullOrWhiteSpace(_acct.MovedFolder)) _moveFolder.Items.Add(_acct.MovedFolder);
-        _moveFolder.Text = _acct.MovedFolder;
         _batchTarget.Text = FilingStore.LoadBatchRoot() ?? "";
+
+        _moveFolder.Items.Clear();
+        _moveFolder.Items.Add(NoMove);
+        if (!string.IsNullOrWhiteSpace(_acct.MovedFolder)) { _moveFolder.Items.Add(_acct.MovedFolder); _moveFolder.SelectedItem = _acct.MovedFolder; }
+        else _moveFolder.SelectedIndex = 0;
         _loading = false;
     }
 
@@ -212,7 +202,6 @@ public sealed class PostfachForm : Form
         _acct.Mailbox = _mailbox.Text.Trim();
         _acct.ProcessedKeyword = _kwProcessed.Text.Trim();
         _acct.InvalidKeyword = _kwInvalid.Text.Trim();
-        _acct.MovedFolder = _moveFolder.Text.Trim();
     }
 
     private void OnProtocolChanged()
@@ -221,7 +210,6 @@ public sealed class PostfachForm : Form
         ApplyDefaultPort();
     }
 
-    /// <summary>Setzt beim Umschalten den Standard-Port (IMAP/POP3); bei Exchange/Graph ist der Port irrelevant.</summary>
     private void ApplyDefaultPort()
     {
         if (_loading) return;
@@ -235,51 +223,13 @@ public sealed class PostfachForm : Form
     {
         var p = (MailProtocol)Math.Max(0, _cboProtocol.SelectedIndex);
         bool imapPop = p is MailProtocol.Imap or MailProtocol.Pop3;
-        foreach (var c in new[] { _host, _port, _user, _inbox }) c.Enabled = imapPop || p == MailProtocol.Exchange;
-        _host.Enabled = _port.Enabled = imapPop;
-        _email.Enabled = imapPop || p == MailProtocol.Exchange;
-        _ssl.Enabled = imapPop;
-        _pass.Enabled = imapPop || p == MailProtocol.Exchange;
-        _domain.Enabled = imapPop || p == MailProtocol.Exchange;
+        _host.Enabled = _port.Enabled = _ssl.Enabled = imapPop;
+        foreach (var c in new[] { _user, _pass, _domain, _email, _inbox }) c.Enabled = imapPop || p == MailProtocol.Exchange;
         foreach (var c in new[] { _smtpHost, _smtpPort, _fromAddr }) c.Enabled = imapPop;
         _smtpTls.Enabled = imapPop;
         _ewsUrl.Enabled = p == MailProtocol.Exchange;
         foreach (var c in new[] { _tenant, _clientId, _clientSecret, _mailbox }) c.Enabled = p == MailProtocol.Graph;
-        _moveFolder.Enabled = p != MailProtocol.Pop3; // POP3 kann nicht verschieben
-    }
-
-    private void LoadMailFolders()
-    {
-        ReadFieldsIntoAccount();
-        if (_acct.Protocol == MailProtocol.Pop3)
-        {
-            MessageBox.Show(this, "POP3 unterstützt keine Ordner.", "Ordner laden",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-        Task.Run(() =>
-        {
-            try
-            {
-                using var store = MailBackendFactory.CreateStore(_acct);
-                store.Connect(_ => { });
-                var folders = store.ListFolders(_ => { });
-                BeginInvoke(() =>
-                {
-                    string cur = _moveFolder.Text;
-                    _moveFolder.Items.Clear();
-                    foreach (var f in folders) _moveFolder.Items.Add(f);
-                    _moveFolder.Text = cur;
-                    MessageBox.Show(this, folders.Count + " Ordner geladen.", "Ordner laden",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
-                });
-            }
-            catch (Exception ex)
-            {
-                BeginInvoke(() => MessageBox.Show(this, ex.Message, "Ordner laden",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error));
-            }
-        });
+        if (_moveFolder is not null) _moveFolder.Enabled = p != MailProtocol.Pop3; // POP3 kann nicht verschieben
     }
 
     private void SaveAccount()
@@ -316,11 +266,11 @@ public sealed class PostfachForm : Form
                 string detail;
                 lock (lines) detail = string.Join(Environment.NewLine, lines);
                 if (err is null)
-                    MessageBox.Show(this, "Verbindung erfolgreich.\r\n\r\n" + detail,
-                        "Verbindungstest", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, "Verbindung erfolgreich.\r\n\r\n" + detail, "Verbindungstest",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
                 else
-                    MessageBox.Show(this, "Verbindung fehlgeschlagen:\r\n" + err + "\r\n\r\n" + detail,
-                        "Verbindungstest", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(this, "Verbindung fehlgeschlagen:\r\n" + err + "\r\n\r\n" + detail, "Verbindungstest",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
             });
         });
     }
@@ -331,12 +281,19 @@ public sealed class PostfachForm : Form
     {
         var page = new TabPage("Batch");
 
-        var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 80, Padding = new Padding(8), WrapContents = true };
+        var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 84, Padding = new Padding(8), WrapContents = true };
         top.Controls.Add(new Label { Text = "Max. Mails:", AutoSize = true, Margin = new Padding(3, 8, 3, 3) });
         _maxCount = new NumericUpDown { Minimum = 1, Maximum = 1000, Value = 50, Width = 70 };
         top.Controls.Add(_maxCount);
-        top.Controls.Add(new Label { Text = "Zielordner (valide Rechnungen):", AutoSize = true, Margin = new Padding(12, 8, 3, 3) });
-        _batchTarget = new TextBox { Width = 320 };
+        _btnFetch = new Button { Text = "Abrufen", Width = 110, Height = 28, Margin = new Padding(12, 3, 3, 3) };
+        _btnFetch.Click += (_, _) => DoFetch();
+        top.Controls.Add(_btnFetch);
+        _btnProcess = new Button { Text = "Verarbeiten", Width = 120, Height = 28, Margin = new Padding(3, 3, 3, 3) };
+        _btnProcess.Click += (_, _) => DoProcess();
+        top.Controls.Add(_btnProcess);
+
+        top.Controls.Add(new Label { Text = "Datei-Zielordner:", AutoSize = true, Margin = new Padding(16, 8, 3, 3) });
+        _batchTarget = new TextBox { Width = 300 };
         top.Controls.Add(_batchTarget);
         var browse = new Button { Text = "…", Width = 32 };
         browse.Click += (_, _) =>
@@ -346,14 +303,16 @@ public sealed class PostfachForm : Form
             if (d.ShowDialog(this) == DialogResult.OK) { _batchTarget.Text = d.SelectedPath; FilingStore.SaveBatchRoot(d.SelectedPath); }
         };
         top.Controls.Add(browse);
-        _btnRun = new Button { Text = "Abrufen & verarbeiten", Width = 180, Height = 28, Margin = new Padding(12, 3, 3, 3) };
-        _btnRun.Click += (_, _) => RunBatch();
-        top.Controls.Add(_btnRun);
+
+        top.Controls.Add(new Label { Text = "Verschieben nach:", AutoSize = true, Margin = new Padding(16, 8, 3, 3) });
+        _moveFolder = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+        _moveFolder.Items.Add(NoMove);
+        _moveFolder.SelectedIndex = 0;
+        top.Controls.Add(_moveFolder);
 
         _grid = new DataGridView
         {
             Dock = DockStyle.Fill,
-            ReadOnly = true,
             AllowUserToAddRows = false,
             AllowUserToDeleteRows = false,
             SelectionMode = DataGridViewSelectionMode.FullRowSelect,
@@ -361,25 +320,34 @@ public sealed class PostfachForm : Form
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
             RowHeadersVisible = false
         };
+        _grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "sel", HeaderText = "✓", Width = 40, AutoSizeMode = DataGridViewAutoSizeColumnMode.None, FillWeight = 1 });
         _grid.Columns.Add("status", "Status");
         _grid.Columns.Add("subject", "Betreff");
         _grid.Columns.Add("from", "Von");
         _grid.Columns.Add("invno", "Rg-Nr.");
         _grid.Columns.Add("filed", "Abgelegt");
         _grid.Columns.Add("note", "Hinweis");
+        foreach (DataGridViewColumn c in _grid.Columns) if (c.Name != "sel") c.ReadOnly = true;
+        _grid.CurrentCellDirtyStateChanged += (_, _) => { if (_grid.IsCurrentCellDirty) _grid.CommitEdit(DataGridViewDataErrorContexts.Commit); };
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, Padding = new Padding(8) };
+        var btnAll = new Button { Text = "Alle prüfbaren markieren", Width = 180, Height = 28 };
+        btnAll.Click += (_, _) => SetAllChecks(true);
+        var btnNone = new Button { Text = "Keine", Width = 70, Height = 28 };
+        btnNone.Click += (_, _) => SetAllChecks(false);
         var btnManual = new Button { Text = "Als manuell erledigt", Width = 150, Height = 28 };
-        btnManual.Click += (_, _) => MarkSelected(MailStatus.Manual);
-        var btnNotify = new Button { Text = "Kunde benachrichtigen", Width = 170, Height = 28 };
-        btnNotify.Click += (_, _) => NotifySelected();
+        btnManual.Click += (_, _) => MarkCurrent(MailStatus.Manual);
+        var btnNotify = new Button { Text = "Lieferant benachrichtigen", Width = 180, Height = 28 };
+        btnNotify.Click += (_, _) => NotifySupplier();
+        actions.Controls.Add(btnAll);
+        actions.Controls.Add(btnNone);
         actions.Controls.Add(btnManual);
         actions.Controls.Add(btnNotify);
 
         _log = new TextBox
         {
             Dock = DockStyle.Bottom,
-            Height = 150,
+            Height = 140,
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
@@ -394,42 +362,121 @@ public sealed class PostfachForm : Form
         return page;
     }
 
-    private void RunBatch()
+    private void DoFetch()
     {
         ReadFieldsIntoAccount();
         if (!string.IsNullOrWhiteSpace(_batchTarget.Text)) FilingStore.SaveBatchRoot(_batchTarget.Text.Trim());
-        string? target = string.IsNullOrWhiteSpace(_batchTarget.Text) ? null : _batchTarget.Text.Trim();
+        _grid.Rows.Clear();
+        _btnFetch.Enabled = _btnProcess.Enabled = false;
         int max = (int)_maxCount.Value;
 
-        _grid.Rows.Clear();
-        _results = new();
-        _btnRun.Enabled = false;
-        RunBackground("Batch läuft …", log =>
+        Task.Run(() =>
         {
-            var proc = new BatchProcessor(_acct, _db, _val, _tempDir);
-            var items = proc.Run(max, target, log);
-            BeginInvoke(() => FillGrid(items));
-        }, onDone: () => _btnRun.Enabled = true);
+            try
+            {
+                var proc = new BatchProcessor(_acct, _db, _val, _tempDir);
+                var items = proc.Fetch(max, out var folders, Log);
+                BeginInvoke(() => { PopulateMoveFolders(folders); FillGridFromScan(items); });
+            }
+            catch (Exception ex)
+            {
+                Log("✗ " + ex.Message);
+                BeginInvoke(() => MessageBox.Show(this, ex.Message, "Abrufen", MessageBoxButtons.OK, MessageBoxIcon.Error));
+            }
+            finally { BeginInvoke(() => { _btnFetch.Enabled = _btnProcess.Enabled = true; }); }
+        });
     }
 
-    private void FillGrid(List<BatchProcessor.BatchItem> items)
+    private void PopulateMoveFolders(List<string> folders)
     {
-        _results = items;
+        string? cur = _moveFolder.SelectedItem?.ToString();
+        if (string.IsNullOrEmpty(cur) || cur == NoMove)
+            cur = string.IsNullOrWhiteSpace(_acct.MovedFolder) ? NoMove : _acct.MovedFolder;
+
+        _moveFolder.Items.Clear();
+        _moveFolder.Items.Add(NoMove);
+        foreach (var f in folders) _moveFolder.Items.Add(f);
+        _moveFolder.SelectedItem = _moveFolder.Items.Contains(cur) ? cur : NoMove;
+    }
+
+    private void FillGridFromScan(List<BatchProcessor.ScanItem> items)
+    {
         _grid.Rows.Clear();
         foreach (var it in items)
         {
-            int idx = _grid.Rows.Add(
-                StatusText(it.Status), it.Ref.Subject ?? "", it.Ref.FromAddress ?? "",
-                it.InvoiceNo ?? "", it.FiledPath ?? "", it.Note ?? "");
+            int idx = _grid.Rows.Add(it.HasEInvoice, StatusText(it.Status), it.Ref.Subject ?? "",
+                it.Ref.FromAddress ?? "", it.InvoiceNo ?? "", "", it.Note ?? "");
             var row = _grid.Rows[idx];
             row.Tag = it;
+            row.Cells["sel"].ReadOnly = !it.HasEInvoice;           // keine E-Rechnung -> Haken gesperrt (inaktiv)
             row.DefaultCellStyle.BackColor = StatusColor(it.Status);
         }
-        Log($"Fertig – {items.Count} Nachricht(en) verarbeitet.");
+        Log($"{items.Count} Mail(s) gelistet. Prüfbare sind markiert – „Verarbeiten" arbeitet die Markierten ab.");
+    }
+
+    private void SetAllChecks(bool on)
+    {
+        foreach (DataGridViewRow row in _grid.Rows)
+            if (row.Tag is BatchProcessor.ScanItem it && it.HasEInvoice)
+                row.Cells["sel"].Value = on;
+    }
+
+    private void DoProcess()
+    {
+        ReadFieldsIntoAccount();
+        string moveSel = _moveFolder.SelectedItem?.ToString() ?? NoMove;
+        _acct.MovedFolder = moveSel == NoMove ? "" : moveSel;
+        _acct.Save();
+        if (!string.IsNullOrWhiteSpace(_batchTarget.Text)) FilingStore.SaveBatchRoot(_batchTarget.Text.Trim());
+
+        _grid.EndEdit();
+        var selected = new List<BatchProcessor.ScanItem>();
+        foreach (DataGridViewRow row in _grid.Rows)
+            if (row.Tag is BatchProcessor.ScanItem it && it.HasEInvoice && row.Cells["sel"].Value is true)
+                selected.Add(it);
+
+        if (selected.Count == 0)
+        {
+            MessageBox.Show(this, "Keine prüfbaren Mails markiert.", "Verarbeiten",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        string? fileTarget = string.IsNullOrWhiteSpace(_batchTarget.Text) ? null : _batchTarget.Text.Trim();
+        string? move = string.IsNullOrWhiteSpace(_acct.MovedFolder) ? null : _acct.MovedFolder;
+        _btnFetch.Enabled = _btnProcess.Enabled = false;
+
+        Task.Run(() =>
+        {
+            try { new BatchProcessor(_acct, _db, _val, _tempDir).Process(selected, fileTarget, move, Log); }
+            catch (Exception ex) { Log("✗ " + ex.Message); }
+            finally
+            {
+                BeginInvoke(() =>
+                {
+                    UpdateGridAfterProcess();
+                    _btnFetch.Enabled = _btnProcess.Enabled = true;
+                    RefreshSuppliers();
+                });
+            }
+        });
+    }
+
+    private void UpdateGridAfterProcess()
+    {
+        foreach (DataGridViewRow row in _grid.Rows)
+            if (row.Tag is BatchProcessor.ScanItem it)
+            {
+                row.Cells["status"].Value = StatusText(it.Status);
+                row.Cells["filed"].Value = it.FiledPath ?? "";
+                row.Cells["note"].Value = it.Note ?? "";
+                row.DefaultCellStyle.BackColor = StatusColor(it.Status);
+            }
     }
 
     private static string StatusText(MailStatus s) => s switch
     {
+        MailStatus.New => "bereit",
         MailStatus.Valid => "✓ konform",
         MailStatus.Invalid => "✗ nicht konform",
         MailStatus.NoEInvoice => "⚠ keine E-Rechnung",
@@ -449,75 +496,82 @@ public sealed class PostfachForm : Form
         _ => Color.White
     };
 
-    private BatchProcessor.BatchItem? SelectedItem()
-        => _grid.SelectedRows.Count > 0 ? _grid.SelectedRows[0].Tag as BatchProcessor.BatchItem : null;
+    private BatchProcessor.ScanItem? CurrentItem()
+        => _grid.CurrentRow?.Tag as BatchProcessor.ScanItem;
 
-    private void MarkSelected(MailStatus status)
+    private void MarkCurrent(MailStatus status)
     {
-        var it = SelectedItem();
-        if (it is null) return;
+        var it = CurrentItem();
+        if (it is null || _grid.CurrentRow is null) return;
+        it.Status = status;
         _db.UpsertProcessed(new ProcessedMail(it.Ref.DedupKey, _acct.Username, it.Ref.Subject, it.Ref.FromAddress,
             it.Ref.Date?.ToString("s"), status, it.InvoiceNo, it.FiledPath, DateTime.Now.ToString("s")));
-        _grid.SelectedRows[0].Cells["status"].Value = StatusText(status);
-        _grid.SelectedRows[0].DefaultCellStyle.BackColor = StatusColor(status);
+        _grid.CurrentRow.Cells["status"].Value = StatusText(status);
+        _grid.CurrentRow.DefaultCellStyle.BackColor = StatusColor(status);
     }
 
-    private void NotifySelected()
+    private void NotifySupplier()
     {
-        var it = SelectedItem();
+        var it = CurrentItem();
         if (it is null) return;
         if (string.IsNullOrWhiteSpace(it.Ref.FromAddress))
         {
-            MessageBox.Show(this, "Keine Absenderadresse bekannt.", "Kunde benachrichtigen",
+            MessageBox.Show(this, "Keine Absenderadresse bekannt.", "Lieferant benachrichtigen",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        var cust = _db.GetCustomer(it.Ref.FromAddress);
-        string frist = cust?.AcceptsUntil ?? TrackingDb.DefaultAcceptsUntil;
+
+        var sup = _db.GetCustomer(it.Ref.FromAddress);
+        string frist = sup?.AcceptsUntil ?? TrackingDb.DefaultAcceptsUntil;
         var tpl = NotificationTemplate.Load();
         var (subject, body) = tpl.Render(
-            string.IsNullOrWhiteSpace(_acct.FromName) ? _acct.FromAddress : _acct.FromName,
-            it.Ref.Subject, frist);
+            string.IsNullOrWhiteSpace(_acct.FromName) ? _acct.FromAddress : _acct.FromName, it.Ref.Subject, frist);
 
         var ask = MessageBox.Show(this,
             $"Benachrichtigung an {it.Ref.FromAddress} senden?\r\n\r\nBetreff: {subject}",
-            "Kunde benachrichtigen", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+            "Lieferant benachrichtigen", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
         if (ask != DialogResult.OK) return;
 
         ReadFieldsIntoAccount();
-        RunBackground("Sende Benachrichtigung …", log =>
+        var row = _grid.CurrentRow;
+        Task.Run(() =>
         {
-            var sender = MailBackendFactory.CreateSender(_acct);
-            sender.Send(new OutgoingMail
+            try
             {
-                ToAddress = it.Ref.FromAddress!,
-                ToName = it.Ref.FromName,
-                Subject = subject,
-                BodyText = body,
-                IsHtml = false
-            }, log);
-            _db.MarkInformed(it.Ref.FromAddress!, it.Ref.FromName);
-            _db.AddNotification(it.Ref.FromAddress!, it.Ref.DedupKey, NotificationTemplate.Name);
-            _db.UpsertProcessed(new ProcessedMail(it.Ref.DedupKey, _acct.Username, it.Ref.Subject, it.Ref.FromAddress,
-                it.Ref.Date?.ToString("s"), MailStatus.Notified, it.InvoiceNo, it.FiledPath, DateTime.Now.ToString("s")));
-            BeginInvoke(() =>
-            {
-                if (_grid.SelectedRows.Count > 0)
+                var sender = MailBackendFactory.CreateSender(_acct);
+                sender.Send(new OutgoingMail
                 {
-                    _grid.SelectedRows[0].Cells["status"].Value = StatusText(MailStatus.Notified);
-                    _grid.SelectedRows[0].DefaultCellStyle.BackColor = StatusColor(MailStatus.Notified);
-                }
-                RefreshCustomers();
-            });
+                    ToAddress = it.Ref.FromAddress!,
+                    ToName = it.Ref.FromName,
+                    Subject = subject,
+                    BodyText = body,
+                    IsHtml = false
+                }, Log);
+                _db.MarkInformed(it.Ref.FromAddress!, it.Ref.FromName);
+                _db.AddNotification(it.Ref.FromAddress!, it.Ref.DedupKey, NotificationTemplate.Name);
+                _db.UpsertProcessed(new ProcessedMail(it.Ref.DedupKey, _acct.Username, it.Ref.Subject, it.Ref.FromAddress,
+                    it.Ref.Date?.ToString("s"), MailStatus.Notified, it.InvoiceNo, it.FiledPath, DateTime.Now.ToString("s")));
+                it.Status = MailStatus.Notified;
+                BeginInvoke(() =>
+                {
+                    if (row is not null) { row.Cells["status"].Value = StatusText(MailStatus.Notified); row.DefaultCellStyle.BackColor = StatusColor(MailStatus.Notified); }
+                    RefreshSuppliers();
+                });
+            }
+            catch (Exception ex)
+            {
+                Log("✗ " + ex.Message);
+                BeginInvoke(() => MessageBox.Show(this, ex.Message, "Lieferant benachrichtigen", MessageBoxButtons.OK, MessageBoxIcon.Error));
+            }
         });
     }
 
-    // ----------------------------------------------------------------- Kunden-Tab
+    // ----------------------------------------------------------------- Lieferanten-Tab
 
-    private TabPage BuildKundenTab()
+    private TabPage BuildLieferantenTab()
     {
-        var page = new TabPage("Kunden");
-        _custGrid = new DataGridView
+        var page = new TabPage("Lieferanten");
+        _supGrid = new DataGridView
         {
             Dock = DockStyle.Fill,
             ReadOnly = true,
@@ -527,16 +581,16 @@ public sealed class PostfachForm : Form
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
             RowHeadersVisible = false
         };
-        _custGrid.Columns.Add("email", "E-Mail");
-        _custGrid.Columns.Add("name", "Name");
-        _custGrid.Columns.Add("informed", "Informiert");
-        _custGrid.Columns.Add("response", "Rückmeldung");
-        _custGrid.Columns.Add("accepts", "Einfache Rg. akzeptiert");
-        _custGrid.Columns.Add("until", "Frist");
+        _supGrid.Columns.Add("email", "E-Mail");
+        _supGrid.Columns.Add("name", "Name");
+        _supGrid.Columns.Add("informed", "Informiert");
+        _supGrid.Columns.Add("response", "Rückmeldung");
+        _supGrid.Columns.Add("accepts", "Einfache Rg. akzeptiert");
+        _supGrid.Columns.Add("until", "Frist");
 
         var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, Padding = new Padding(8) };
         var btnRefresh = new Button { Text = "Aktualisieren", Width = 120, Height = 28 };
-        btnRefresh.Click += (_, _) => RefreshCustomers();
+        btnRefresh.Click += (_, _) => RefreshSuppliers();
         var btnAccept = new Button { Text = "Rückmeldung: akzeptiert einfache Rg.", Width = 240, Height = 28 };
         btnAccept.Click += (_, _) => SetResponse(true);
         var btnReject = new Button { Text = "Rückmeldung: liefert E-Rechnung", Width = 220, Height = 28 };
@@ -545,26 +599,26 @@ public sealed class PostfachForm : Form
         bar.Controls.Add(btnAccept);
         bar.Controls.Add(btnReject);
 
-        page.Controls.Add(_custGrid);
+        page.Controls.Add(_supGrid);
         page.Controls.Add(bar);
-        page.Enter += (_, _) => RefreshCustomers();
+        page.Enter += (_, _) => RefreshSuppliers();
         return page;
     }
 
-    private void RefreshCustomers()
+    private void RefreshSuppliers()
     {
-        _custGrid.Rows.Clear();
+        _supGrid.Rows.Clear();
         foreach (var c in _db.ListCustomers())
-            _custGrid.Rows.Add(c.Email, c.Name ?? "", c.InformedAt ?? "", c.ResponseAt ?? "",
+            _supGrid.Rows.Add(c.Email, c.Name ?? "", c.InformedAt ?? "", c.ResponseAt ?? "",
                 c.AcceptsSimple ? "ja" : "nein", c.AcceptsUntil ?? "");
     }
 
     private void SetResponse(bool acceptsSimple)
     {
-        if (_custGrid.SelectedRows.Count == 0) return;
-        string email = (string)_custGrid.SelectedRows[0].Cells["email"].Value;
+        if (_supGrid.CurrentRow is null) return;
+        string email = (string)_supGrid.CurrentRow.Cells["email"].Value;
         _db.MarkResponse(email, acceptsSimple);
-        RefreshCustomers();
+        RefreshSuppliers();
     }
 
     // ----------------------------------------------------------------- Vorlage-Tab
@@ -576,7 +630,7 @@ public sealed class PostfachForm : Form
 
         var top = new Panel { Dock = DockStyle.Top, Height = 70, Padding = new Padding(8) };
         top.Controls.Add(new Label { Text = "Betreff:", AutoSize = true, Location = new Point(8, 10) });
-        _tplSubject = new TextBox { Location = new Point(8, 30), Width = 900, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right, Text = tpl.Subject };
+        _tplSubject = new TextBox { Location = new Point(8, 30), Width = 940, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right, Text = tpl.Subject };
         top.Controls.Add(_tplSubject);
 
         _tplBody = new TextBox
@@ -602,8 +656,7 @@ public sealed class PostfachForm : Form
         var save = new Button { Text = "Vorlage speichern", Width = 150, Height = 28 };
         save.Click += (_, _) =>
         {
-            var t = new NotificationTemplate { Subject = _tplSubject.Text, Body = _tplBody.Text };
-            t.Save();
+            new NotificationTemplate { Subject = _tplSubject.Text, Body = _tplBody.Text }.Save();
             MessageBox.Show(this, "Vorlage gespeichert.", "Vorlage", MessageBoxButtons.OK, MessageBoxIcon.Information);
         };
         var reset = new Button { Text = "Standard wiederherstellen", Width = 190, Height = 28 };
@@ -618,18 +671,7 @@ public sealed class PostfachForm : Form
         return page;
     }
 
-    // ----------------------------------------------------------------- Hintergrund-Helfer
-
-    private void RunBackground(string status, Action<Action<string>> work, Action? onDone = null)
-    {
-        Log("► " + status);
-        Task.Run(() =>
-        {
-            try { work(Log); }
-            catch (Exception ex) { Log("✗ " + ex.Message); }
-            finally { if (onDone is not null) BeginInvoke(onDone); }
-        });
-    }
+    // ----------------------------------------------------------------- Log
 
     private void Log(string line)
     {

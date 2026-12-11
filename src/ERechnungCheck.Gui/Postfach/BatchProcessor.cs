@@ -6,9 +6,9 @@ using ERechnungCheck.Core.Validation;
 namespace ERechnungCheck.Gui.Postfach;
 
 /// <summary>
-/// Holt neue Mails aus dem Postfach, erkennt Rechnungen, prueft sie per KoSIT, legt valide ab,
-/// markiert fehlerhafte rot und schreibt den Status in die DB. Mails ohne E-Rechnung werden
-/// fuer die Kunden-Benachrichtigung vorgemerkt.
+/// Zweistufig: <see cref="Fetch"/> ruft neue Mails mit PDF/XML-Anhang ab und klassifiziert sie
+/// (KoSIT-prüfbar = E-Rechnung erkannt, sonst inaktiv). <see cref="Process"/> prüft die
+/// ausgewählten Mails per KoSIT, legt valide ab, markiert, verschiebt und schreibt die DB.
 /// </summary>
 public sealed class BatchProcessor
 {
@@ -22,87 +22,121 @@ public sealed class BatchProcessor
         _a = a; _db = db; _val = val; _tempDir = tempDir;
     }
 
-    public sealed record BatchItem(MailRef Ref, MailStatus Status, string? InvoiceNo, string? FiledPath, string? Note);
-
-    public List<BatchItem> Run(int max, string? batchTargetFolder, Action<string> log, Func<bool>? cancelled = null)
+    /// <summary>Eine abgerufene Mail mit Rechnungsanhang (Zustand wird bei der Verarbeitung aktualisiert).</summary>
+    public sealed class ScanItem
     {
-        var results = new List<BatchItem>();
+        public required MailRef Ref { get; init; }
+        public bool HasEInvoice { get; init; }         // KoSIT-prüfbar (ZUGFeRD/XRechnung erkannt)
+        public string? EInvoiceXml { get; init; }      // zu prüfendes XML
+        public string? FileToStore { get; init; }      // abzulegender Anhang (PDF bevorzugt)
+        public string? InvoiceNo { get; init; }
+        public MailStatus Status { get; set; } = MailStatus.New;
+        public string? Note { get; set; }
+        public string? FiledPath { get; set; }
+    }
+
+    /// <summary>Abruf: neue Mails (nicht in DB) mit PDF/XML-Anhang scannen und klassifizieren.</summary>
+    public List<ScanItem> Fetch(int max, out List<string> folders, Action<string> log)
+    {
+        var items = new List<ScanItem>();
         using var store = MailBackendFactory.CreateStore(_a);
         store.Connect(log);
+        folders = store.ListFolders(log).ToList();
 
         var refs = store.ListInbox(_db.IsProcessed, max, log);
         int i = 0;
         foreach (var r in refs)
         {
-            if (cancelled?.Invoke() == true) { log("Abgebrochen."); break; }
             i++;
-            log($"[{i}/{refs.Count}] {Trunc(r.Subject)} – {r.FromAddress}");
             try
             {
-                results.Add(ProcessOne(store, r, batchTargetFolder, log));
+                var msg = store.Fetch(r);
+                string workDir = Path.Combine(_tempDir, "mail_" + Guid.NewGuid().ToString("N"));
+                var candidates = new InvoiceScanner().Scan(msg, workDir);
+                if (candidates.Count == 0) continue; // kein PDF/XML -> nicht listen
+
+                var einvoice = candidates.FirstOrDefault(c => c.InvoiceXml is not null);
+                if (einvoice is not null)
+                {
+                    items.Add(new ScanItem
+                    {
+                        Ref = r,
+                        HasEInvoice = true,
+                        EInvoiceXml = einvoice.InvoiceXml,
+                        FileToStore = einvoice.FilePath,
+                        InvoiceNo = EInvoiceInfo.Inspect(einvoice.InvoiceXml)?.InvoiceNumber,
+                        Status = MailStatus.New,
+                        Note = "E-Rechnung erkannt – bereit zur Prüfung"
+                    });
+                    log($"[{i}] {Trunc(r.Subject)} – E-Rechnung");
+                }
+                else
+                {
+                    items.Add(new ScanItem
+                    {
+                        Ref = r,
+                        HasEInvoice = false,
+                        FileToStore = candidates[0].FilePath,
+                        Status = MailStatus.NoEInvoice,
+                        Note = "PDF/XML ohne ZUGFeRD/XRechnung"
+                    });
+                    log($"[{i}] {Trunc(r.Subject)} – keine E-Rechnung");
+                }
+            }
+            catch (Exception ex) { log($"[{i}] {Trunc(r.Subject)} – Fehler: {ex.Message}"); }
+        }
+        log($"Abruf fertig – {items.Count} Mail(s) mit Rechnungsanhang.");
+        return items;
+    }
+
+    /// <summary>Verarbeitung der ausgewählten Items: KoSIT prüfen, ablegen, markieren, verschieben, DB schreiben.</summary>
+    public void Process(IReadOnlyList<ScanItem> selected, string? fileTarget, string? moveFolder, Action<string> log)
+    {
+        if (selected.Count == 0) { log("Nichts markiert."); return; }
+        using var store = MailBackendFactory.CreateStore(_a);
+        store.Connect(log);
+
+        int i = 0;
+        foreach (var it in selected)
+        {
+            i++;
+            log($"[{i}/{selected.Count}] {Trunc(it.Ref.Subject)}");
+            try
+            {
+                if (it.EInvoiceXml is null) { it.Status = MailStatus.Manual; it.Note = "keine E-Rechnung"; continue; }
+
+                string xmlPath = Path.Combine(_tempDir, "chk_" + Guid.NewGuid().ToString("N") + ".xml");
+                File.WriteAllText(xmlPath, it.EInvoiceXml, new UTF8Encoding(false));
+                string outDir = Path.Combine(_tempDir, "rep_" + Guid.NewGuid().ToString("N"));
+                var vr = KositValidator.Validate(xmlPath, _val, outDir);
+
+                bool valid = vr.Accepted == true;
+                it.Status = valid ? MailStatus.Valid : MailStatus.Invalid;
+                it.Note = vr.Ran ? $"{vr.Errors} Fehler, {vr.Warnings} Hinweise" : (vr.Error ?? "Prüfung nicht möglich");
+
+                if (valid && !string.IsNullOrWhiteSpace(fileTarget) && it.FileToStore is not null)
+                {
+                    try { it.FiledPath = FileInto(it.FileToStore, fileTarget!, it.InvoiceNo); log("  ✓ abgelegt: " + it.FiledPath); }
+                    catch (Exception ex) { it.Note += "; Ablage fehlgeschlagen: " + ex.Message; }
+                }
+
+                store.MarkProcessed(it.Ref, valid, log);
+                if (valid && it.FiledPath is not null && !string.IsNullOrWhiteSpace(moveFolder))
+                {
+                    store.MoveTo(it.Ref, moveFolder!, log);
+                    log("  → verschoben nach: " + moveFolder);
+                }
+                _db.UpsertProcessed(ToRecord(it.Ref, it.Status, it.InvoiceNo, it.FiledPath));
+                log(valid ? "  ✓ KoSIT konform" : "  ✗ KoSIT nicht konform (rot)");
             }
             catch (Exception ex)
             {
+                it.Status = MailStatus.Manual; it.Note = ex.Message;
+                _db.UpsertProcessed(ToRecord(it.Ref, MailStatus.Manual, it.InvoiceNo, it.FiledPath));
                 log("  ✗ Fehler: " + ex.Message);
-                _db.UpsertProcessed(ToRecord(r, MailStatus.Manual, null, null));
-                results.Add(new BatchItem(r, MailStatus.Manual, null, null, ex.Message));
             }
         }
-        return results;
-    }
-
-    private BatchItem ProcessOne(IMailStore store, MailRef r, string? target, Action<string> log)
-    {
-        var msg = store.Fetch(r);
-        string workDir = Path.Combine(_tempDir, "mail_" + Guid.NewGuid().ToString("N"));
-        var candidates = new InvoiceScanner().Scan(msg, workDir);
-
-        var einvoice = candidates.FirstOrDefault(c => c.InvoiceXml is not null);
-        MailStatus status;
-        string? invoiceNo = null, filed = null, note = null;
-
-        if (einvoice is not null)
-        {
-            invoiceNo = EInvoiceInfo.Inspect(einvoice.InvoiceXml)?.InvoiceNumber;
-
-            string xmlPath = Path.Combine(workDir, "invoice.xml");
-            File.WriteAllText(xmlPath, einvoice.InvoiceXml!, new UTF8Encoding(false));
-            string outDir = Path.Combine(workDir, "report");
-            var vr = KositValidator.Validate(xmlPath, _val, outDir);
-
-            bool valid = vr.Accepted == true;
-            status = valid ? MailStatus.Valid : MailStatus.Invalid;
-            note = vr.Ran ? $"{vr.Errors} Fehler, {vr.Warnings} Hinweise" : (vr.Error ?? "Prüfung nicht möglich");
-
-            if (valid && !string.IsNullOrWhiteSpace(target))
-            {
-                try { filed = FileInto(einvoice.FilePath, target!, invoiceNo); log("  ✓ abgelegt: " + filed); }
-                catch (Exception ex) { note += "; Ablage fehlgeschlagen: " + ex.Message; }
-            }
-            store.MarkProcessed(r, valid, log);
-            log(valid ? "  ✓ KoSIT konform" : "  ✗ KoSIT nicht konform (rot markiert)");
-
-            // Erledigte Mails (KoSIT ok UND abgelegt) in den konfigurierten Postfach-Ordner verschieben.
-            if (valid && filed is not null && !string.IsNullOrWhiteSpace(_a.MovedFolder))
-            {
-                store.MoveTo(r, _a.MovedFolder, log);
-                log("  → verschoben nach: " + _a.MovedFolder);
-            }
-        }
-        else if (candidates.Any(c => c.IsPdf))
-        {
-            status = MailStatus.NoEInvoice;
-            note = "PDF ohne ZUGFeRD/XRechnung – Kunden-Benachrichtigung nötig";
-            log("  ⚠ keine E-Rechnung – für Kunden-Benachrichtigung vorgemerkt");
-        }
-        else
-        {
-            status = MailStatus.NotInvoice;
-            note = "keine Rechnung erkannt";
-        }
-
-        _db.UpsertProcessed(ToRecord(r, status, invoiceNo, filed));
-        return new BatchItem(r, status, invoiceNo, filed, note);
+        log("Verarbeitung fertig.");
     }
 
     private ProcessedMail ToRecord(MailRef r, MailStatus status, string? invoiceNo, string? filed)

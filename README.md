@@ -81,25 +81,28 @@ Postfach anbinden und Rechnungen automatisch verarbeiten.
 - **Protokolle:** IMAP, POP3, **Exchange (EWS, On-Prem)** und **Microsoft 365 (Graph)**.
   Jedes Backend wird auf MIME normalisiert, sodass die vorhandene Rechnungserkennung und
   KoSIT-Prüfung greifen. Zugangsdaten liegen **DPAPI-verschlüsselt** im Benutzerprofil.
-- **Batch:** Posteingang abrufen → Mails mit ZUGFeRD/Factur-X-PDF oder XRechnung-XML erkennen →
-  KoSIT prüfen → **valide ablegen** (Dateiname = Rechnungsnummer), **nicht valide rot markieren**
-  (Server-Flag + rote Zeile) für die manuelle Sachbearbeitung.
+- **Zwei Schritte:** **„Abrufen"** holt die neuen Mails und listet nur die mit PDF/XML-Anhang.
+  KoSIT-prüfbare (ZUGFeRD/XRechnung erkannt) sind **markiert/aktiv**, alle anderen **inaktiv**
+  (Haken gesperrt). **„Verarbeiten"** prüft nur die **markierten** Mails per KoSIT, legt **valide ab**
+  (Dateiname = Rechnungsnummer), markiert **nicht valide rot** (Server-Flag + rote Zeile) für die
+  manuelle Sachbearbeitung.
 - **Verarbeitet-Markierung:** eine lokale **SQLite-DB** (`tracking.db`) ist die protokoll­übergreifende
   Wahrheitsquelle (Schlüssel = Message-ID), zusätzlich serverseitige Kategorie/Keyword bei
   IMAP/EWS/Graph. **POP3 kennt keine Server-Flags** – dort nur DB.
-- **Verschieben:** erledigte Mails (KoSIT ok **und** abgelegt) werden – sofern konfiguriert – in
-  einen wählbaren Postfach-Ordner verschoben (Ordner per „Ordner aus Postfach laden" auswählbar,
-  wird bei Bedarf angelegt). Fehlerhafte Mails bleiben rot markiert im Posteingang. **POP3** kann
-  nicht verschieben.
-- **Kein ZUGFeRD/XRechnung:** Vorlagen-Mail an den Kunden (editierbar, Platzhalter) mit der Bitte um
-  den Nachweis. Die DB merkt sich je Kunde: **informiert**, **Rückmeldung erhalten** und ob der
-  **Empfang einfacher Rechnungen akzeptiert** wird (Standardfrist **01.01.2028**).
+- **Verschieben:** erledigte Mails (KoSIT ok **und** abgelegt) werden – sofern gewählt – in einen
+  Postfach-Ordner verschoben. Der Zielordner ist ein **Dropdown im Batch-Bereich** (beim Abruf aus
+  dem Postfach befüllt, wird bei Bedarf angelegt). Fehlerhafte bleiben rot im Posteingang.
+  **POP3** kann nicht verschieben.
+- **Kein ZUGFeRD/XRechnung:** Vorlagen-Mail an den **Lieferanten** (editierbar, Platzhalter) mit der
+  Bitte um den Nachweis. Die DB (Reiter **Lieferanten**) merkt sich je Lieferant: **informiert**,
+  **Rückmeldung erhalten** und ob der **Empfang einfacher Rechnungen akzeptiert** wird
+  (Standardfrist **01.01.2028**).
 
 Dateien/Secrets unter `%AppData%\ERechnungCheck\`: `mailaccount.json`, `tracking.db`,
 `notification-template.json`, `filing.json`.
 
 **Pakete (nur dieser Branch):** MailKit, Microsoft.Data.Sqlite, Azure.Identity,
-Microsoft.Exchange.WebServices.NETStandard, System.Security.Cryptography.ProtectedData.
+Microsoft.Exchange.WebServices.NETStandard (DPAPI/CodePages kommen aus dem Framework).
 
 ## Lizenz / Autor
 
