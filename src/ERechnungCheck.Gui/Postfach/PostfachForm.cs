@@ -465,7 +465,7 @@ public sealed class PostfachForm : Form
         });
     }
 
-    private void PopulateMoveFolders(List<string> folders)
+    private void PopulateMoveFolders(IEnumerable<string> folders)
     {
         _populatingFolders = true;
         try
@@ -732,8 +732,7 @@ public sealed class PostfachForm : Form
 
     private void SetResponse(bool acceptsSimple)
     {
-        if (_supGrid.CurrentRow is null) return;
-        string email = (string)_supGrid.CurrentRow.Cells["email"].Value;
+        if (_supGrid.CurrentRow?.Cells["email"].Value is not string email || string.IsNullOrWhiteSpace(email)) return;
         _db.MarkResponse(email, acceptsSimple);
         RefreshSuppliers();
     }
