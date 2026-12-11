@@ -116,23 +116,38 @@ public sealed class GraphMailStore : IMailStore
         if (_http is null) return names;
         try
         {
-            using var resp = _http.GetAsync($"users/{Mbx}/mailFolders?$top=200&$select=id,displayName")
-                .GetAwaiter().GetResult();
-            string json = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-            if (!resp.IsSuccessStatusCode) { log($"Graph-Ordnerliste {(int)resp.StatusCode}"); return names; }
-            using var doc = JsonDocument.Parse(json);
-            foreach (var f in doc.RootElement.GetProperty("value").EnumerateArray())
-                if (f.TryGetProperty("displayName", out var dn) && dn.GetString() is { } s) names.Add(s);
+            CollectFolders($"users/{Mbx}/mailFolders", "", names, 0);
+            names.Sort(StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex) { log("Graph-Ordnerliste: " + ex.Message); }
         return names;
+    }
+
+    private void CollectFolders(string listEndpoint, string prefix, List<string> names, int depth)
+    {
+        if (depth > 12) return;
+        using var resp = _http!.GetAsync($"{listEndpoint}?$top=200&$select=id,displayName,childFolderCount")
+            .GetAwaiter().GetResult();
+        if (!resp.IsSuccessStatusCode) return;
+        string json = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+        using var doc = JsonDocument.Parse(json);
+        foreach (var f in doc.RootElement.GetProperty("value").EnumerateArray())
+        {
+            string id = f.GetProperty("id").GetString()!;
+            string name = f.TryGetProperty("displayName", out var dn) ? dn.GetString() ?? "" : "";
+            string path = string.IsNullOrEmpty(prefix) ? name : prefix + "/" + name;
+            names.Add(path);
+            int childCount = f.TryGetProperty("childFolderCount", out var cc) ? cc.GetInt32() : 0;
+            if (childCount > 0)
+                CollectFolders($"users/{Mbx}/mailFolders/{Uri.EscapeDataString(id)}/childFolders", path, names, depth + 1);
+        }
     }
 
     public void MoveTo(MailRef r, string folderName, Action<string> log)
     {
         try
         {
-            string? folderId = ResolveFolderId(folderName) ?? CreateFolder(folderName);
+            string? folderId = ResolveOrCreateFolderPath(folderName);
             if (folderId is null) { log("Graph: Zielordner konnte nicht ermittelt/angelegt werden."); return; }
 
             string body = $"{{\"destinationId\":{JsonSerializer.Serialize(folderId)}}}";
@@ -143,10 +158,28 @@ public sealed class GraphMailStore : IMailStore
         catch (Exception ex) { log("Graph-Verschieben fehlgeschlagen: " + ex.Message); }
     }
 
-    private string? ResolveFolderId(string name)
+    private string? ResolveOrCreateFolderPath(string path)
     {
-        using var resp = _http!.GetAsync($"users/{Mbx}/mailFolders?$top=200&$select=id,displayName")
-            .GetAwaiter().GetResult();
+        var segs = path.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string? parentId = null; // null = Top-Level (mailFolders)
+        foreach (var seg in segs)
+        {
+            string listUrl = parentId is null
+                ? $"users/{Mbx}/mailFolders?$top=200&$select=id,displayName"
+                : $"users/{Mbx}/mailFolders/{Uri.EscapeDataString(parentId)}/childFolders?$top=200&$select=id,displayName";
+            string createUrl = parentId is null
+                ? $"users/{Mbx}/mailFolders"
+                : $"users/{Mbx}/mailFolders/{Uri.EscapeDataString(parentId)}/childFolders";
+
+            parentId = FindChildId(listUrl, seg) ?? CreateFolderAt(createUrl, seg);
+            if (parentId is null) return null;
+        }
+        return parentId;
+    }
+
+    private string? FindChildId(string listUrl, string name)
+    {
+        using var resp = _http!.GetAsync(listUrl).GetAwaiter().GetResult();
         if (!resp.IsSuccessStatusCode) return null;
         string json = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
         using var doc = JsonDocument.Parse(json);
@@ -157,10 +190,10 @@ public sealed class GraphMailStore : IMailStore
         return null;
     }
 
-    private string? CreateFolder(string name)
+    private string? CreateFolderAt(string createUrl, string name)
     {
         string body = $"{{\"displayName\":{JsonSerializer.Serialize(name)}}}";
-        using var resp = _http!.PostAsync($"users/{Mbx}/mailFolders",
+        using var resp = _http!.PostAsync(createUrl,
             new StringContent(body, Encoding.UTF8, "application/json")).GetAwaiter().GetResult();
         if (!resp.IsSuccessStatusCode) return null;
         string json = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();

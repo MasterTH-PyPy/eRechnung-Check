@@ -96,13 +96,21 @@ public sealed class ImapMailStore : IMailStore
         catch (Exception ex) { log("IMAP-Verschieben fehlgeschlagen: " + ex.Message); }
     }
 
-    private IMailFolder GetOrCreateFolder(string name)
+    private IMailFolder GetOrCreateFolder(string fullName)
     {
-        try { return _client!.GetFolder(name); }
+        try { return _client!.GetFolder(fullName); }
         catch (FolderNotFoundException)
         {
-            var root = _client!.GetFolder(_client.PersonalNamespaces[0]);
-            return root.Create(name, isMessageFolder: true);
+            // Pfad (ggf. verschachtelt) entlang des Server-Trennzeichens anlegen.
+            var current = _client!.GetFolder(_client.PersonalNamespaces[0]);
+            char sep = current.DirectorySeparator;
+            foreach (var part in fullName.Split(sep, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var existing = current.GetSubfolders(false)
+                    .FirstOrDefault(x => string.Equals(x.Name, part, StringComparison.OrdinalIgnoreCase));
+                current = existing ?? current.Create(part, isMessageFolder: true);
+            }
+            return current;
         }
     }
 

@@ -117,12 +117,40 @@ public sealed class EwsMailStore : IMailStore
         if (_svc is null) return names;
         try
         {
-            var res = _svc.FindFolders(WellKnownFolderName.MsgFolderRoot,
-                new FolderView(500) { Traversal = FolderTraversal.Deep }).GetAwaiter().GetResult();
-            foreach (var f in res.Folders) names.Add(f.DisplayName);
+            var view = new FolderView(1000)
+            {
+                Traversal = FolderTraversal.Deep,
+                PropertySet = new PropertySet(BasePropertySet.IdOnly, FolderSchema.DisplayName, FolderSchema.ParentFolderId)
+            };
+            var res = _svc.FindFolders(WellKnownFolderName.MsgFolderRoot, view).GetAwaiter().GetResult();
+
+            var root = Folder.Bind(_svc, WellKnownFolderName.MsgFolderRoot, new PropertySet(BasePropertySet.IdOnly))
+                .GetAwaiter().GetResult();
+            string rootId = root.Id.UniqueId;
+
+            var map = new Dictionary<string, (string name, string? parent)>();
+            foreach (var f in res.Folders)
+                map[f.Id.UniqueId] = (f.DisplayName, f.ParentFolderId?.UniqueId);
+
+            foreach (var id in map.Keys) names.Add(BuildPath(id, map, rootId));
+            names.Sort(StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex) { log("EWS-Ordnerliste: " + ex.Message); }
         return names;
+    }
+
+    private static string BuildPath(string id, Dictionary<string, (string name, string? parent)> map, string rootId)
+    {
+        var parts = new List<string>();
+        string? cur = id;
+        int guard = 0;
+        while (cur is not null && cur != rootId && map.TryGetValue(cur, out var v) && guard++ < 64)
+        {
+            parts.Add(v.name);
+            cur = v.parent;
+        }
+        parts.Reverse();
+        return string.Join("/", parts);
     }
 
     public void MoveTo(MailRef r, string folderName, Action<string> log)
@@ -137,16 +165,22 @@ public sealed class EwsMailStore : IMailStore
         catch (Exception ex) { log("EWS-Verschieben fehlgeschlagen: " + ex.Message); }
     }
 
-    private FolderId ResolveOrCreateFolder(string name)
+    private FolderId ResolveOrCreateFolder(string path)
     {
-        var res = _svc!.FindFolders(WellKnownFolderName.MsgFolderRoot,
-            new SearchFilter.IsEqualTo(FolderSchema.DisplayName, name),
-            new FolderView(10) { Traversal = FolderTraversal.Deep }).GetAwaiter().GetResult();
-        if (res.Folders.Count > 0) return res.Folders[0].Id;
+        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        FolderId parent = WellKnownFolderName.MsgFolderRoot;
+        foreach (var seg in segments)
+        {
+            var res = _svc!.FindFolders(parent,
+                new SearchFilter.IsEqualTo(FolderSchema.DisplayName, seg),
+                new FolderView(10)).GetAwaiter().GetResult();
+            if (res.Folders.Count > 0) { parent = res.Folders[0].Id; continue; }
 
-        var folder = new Folder(_svc) { DisplayName = name };
-        folder.Save(WellKnownFolderName.MsgFolderRoot).GetAwaiter().GetResult();
-        return folder.Id;
+            var folder = new Folder(_svc) { DisplayName = seg };
+            folder.Save(parent).GetAwaiter().GetResult();
+            parent = folder.Id;
+        }
+        return parent;
     }
 
     public void Dispose() => _svc = null;
