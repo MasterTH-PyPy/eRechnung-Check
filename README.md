@@ -68,9 +68,34 @@ Dieser Branch enthält ausschließlich kundenspezifische Erweiterungen gegenübe
     anpassbar, die Endung bleibt erhalten.
   - Der Pfad wird in `%AppData%\ERechnungCheck\filing.json` gespeichert.
 
-Technisch sind nur additive Dateien betroffen (`MainForm.Filing.cs`, `Filing/FilingStore.cs`,
-`app.ico`) plus der Icon-Eintrag in der `.csproj` – die gemeinsamen Dateien bleiben unverändert,
-damit Änderungen aus `main` konfliktarm übernommen werden können.
+- **Button „Postfach…“** (oben rechts): automatische Postfach-Verarbeitung (siehe unten).
+
+Technisch sind nur additive Dateien betroffen (`MainForm.Filing.cs`, `MainForm.Postfach.cs`,
+`Filing/`, `Postfach/`, `app.ico`) plus Icon-/Paket-Einträge in der `.csproj` – die gemeinsamen
+Dateien bleiben unverändert, damit Änderungen aus `main` konfliktarm übernommen werden können.
+
+### Postfach-Verarbeitung (`Postfach/`)
+
+Postfach anbinden und Rechnungen automatisch verarbeiten.
+
+- **Protokolle:** IMAP, POP3, **Exchange (EWS, On-Prem)** und **Microsoft 365 (Graph)**.
+  Jedes Backend wird auf MIME normalisiert, sodass die vorhandene Rechnungserkennung und
+  KoSIT-Prüfung greifen. Zugangsdaten liegen **DPAPI-verschlüsselt** im Benutzerprofil.
+- **Batch:** Posteingang abrufen → Mails mit ZUGFeRD/Factur-X-PDF oder XRechnung-XML erkennen →
+  KoSIT prüfen → **valide ablegen** (Dateiname = Rechnungsnummer), **nicht valide rot markieren**
+  (Server-Flag + rote Zeile) für die manuelle Sachbearbeitung.
+- **Verarbeitet-Markierung:** eine lokale **SQLite-DB** (`tracking.db`) ist die protokoll­übergreifende
+  Wahrheitsquelle (Schlüssel = Message-ID), zusätzlich serverseitige Kategorie/Keyword bei
+  IMAP/EWS/Graph. **POP3 kennt keine Server-Flags** – dort nur DB.
+- **Kein ZUGFeRD/XRechnung:** Vorlagen-Mail an den Kunden (editierbar, Platzhalter) mit der Bitte um
+  den Nachweis. Die DB merkt sich je Kunde: **informiert**, **Rückmeldung erhalten** und ob der
+  **Empfang einfacher Rechnungen akzeptiert** wird (Standardfrist **01.01.2028**).
+
+Dateien/Secrets unter `%AppData%\ERechnungCheck\`: `mailaccount.json`, `tracking.db`,
+`notification-template.json`, `filing.json`.
+
+**Pakete (nur dieser Branch):** MailKit, Microsoft.Data.Sqlite, Azure.Identity,
+Microsoft.Exchange.WebServices.NETStandard, System.Security.Cryptography.ProtectedData.
 
 ## Lizenz / Autor
 

@@ -17,6 +17,7 @@ public partial class MainForm
         base.OnLoad(e);
         LoadCustomerIcon();
         InitFilingButton();
+        InitPostfachButton();
     }
 
     private void LoadCustomerIcon()

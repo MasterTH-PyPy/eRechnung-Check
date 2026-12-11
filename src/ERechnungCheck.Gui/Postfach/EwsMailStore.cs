@@ -1,0 +1,109 @@
+using Microsoft.Exchange.WebServices.Data;
+using MimeKit;
+
+namespace ERechnungCheck.Gui.Postfach;
+
+/// <summary>
+/// Natives Exchange (On-Prem) ueber EWS. Markiert verarbeitete Mails per Kategorie,
+/// fehlerhafte zusaetzlich mit rotem Follow-up-Flag. MIME wird direkt geladen,
+/// damit die vorhandene Rechnungserkennung greift.
+/// </summary>
+public sealed class EwsMailStore : IMailStore
+{
+    private readonly MailAccount _a;
+    private ExchangeService? _svc;
+
+    public EwsMailStore(MailAccount a) => _a = a;
+
+    public void Connect(Action<string> log)
+    {
+        _svc = new ExchangeService(ExchangeVersion.Exchange2013_SP1)
+        {
+            Credentials = new WebCredentials(_a.Username, _a.Password)
+        };
+        if (!string.IsNullOrWhiteSpace(_a.EwsUrl))
+        {
+            _svc.Url = new Uri(_a.EwsUrl);
+            log("EWS-URL: " + _a.EwsUrl);
+        }
+        else
+        {
+            log("EWS: Autodiscover …");
+            _svc.AutodiscoverUrl(_a.Username, u => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+        }
+        log("EWS verbunden.");
+    }
+
+    private FolderId ResolveInbox(Action<string> log)
+    {
+        if (string.IsNullOrWhiteSpace(_a.InboxFolder) ||
+            _a.InboxFolder.Equals("INBOX", StringComparison.OrdinalIgnoreCase))
+            return WellKnownFolderName.Inbox;
+
+        try
+        {
+            var res = _svc!.FindFolders(WellKnownFolderName.Inbox,
+                new SearchFilter.IsEqualTo(FolderSchema.DisplayName, _a.InboxFolder), new FolderView(10));
+            if (res.Folders.Count > 0) return res.Folders[0].Id;
+        }
+        catch (Exception ex) { log("EWS: Ordnersuche fehlgeschlagen: " + ex.Message); }
+        log("EWS: Ordner „" + _a.InboxFolder + "“ nicht gefunden – nutze Posteingang.");
+        return WellKnownFolderName.Inbox;
+    }
+
+    public IReadOnlyList<MailRef> ListInbox(Func<string, bool> already, int max, Action<string> log)
+    {
+        var refs = new List<MailRef>();
+        if (_svc is null) return refs;
+
+        var view = new ItemView(max)
+        {
+            PropertySet = new PropertySet(BasePropertySet.IdOnly, ItemSchema.Subject,
+                ItemSchema.DateTimeReceived, EmailMessageSchema.From, EmailMessageSchema.InternetMessageId)
+        };
+        view.OrderBy.Add(ItemSchema.DateTimeReceived, SortDirection.Descending);
+
+        var find = _svc.FindItems(ResolveInbox(log), view);
+        foreach (var item in find)
+        {
+            item.TryGetProperty(EmailMessageSchema.InternetMessageId, out string? msgId);
+            string dedup = !string.IsNullOrEmpty(msgId) ? msgId! : "ews:" + item.Id.UniqueId;
+            if (already(dedup)) continue;
+
+            item.TryGetProperty(EmailMessageSchema.From, out EmailAddress? from);
+            refs.Add(new MailRef
+            {
+                BackendId = item.Id.UniqueId,
+                DedupKey = dedup,
+                Subject = item.Subject,
+                FromAddress = from?.Address,
+                FromName = from?.Name,
+                Date = item.DateTimeReceived
+            });
+            if (refs.Count >= max) break;
+        }
+        log($"EWS: {refs.Count} neue Nachricht(en).");
+        return refs;
+    }
+
+    public MimeMessage Fetch(MailRef r)
+    {
+        var email = EmailMessage.Bind(_svc!, new ItemId(r.BackendId), new PropertySet(ItemSchema.MimeContent));
+        return MimeMessage.Load(new MemoryStream(email.MimeContent.Content));
+    }
+
+    public void MarkProcessed(MailRef r, bool valid, Action<string> log)
+    {
+        try
+        {
+            var item = Item.Bind(_svc!, new ItemId(r.BackendId),
+                new PropertySet(BasePropertySet.IdOnly, ItemSchema.Categories));
+            item.Categories.Add(valid ? _a.ProcessedKeyword : _a.InvalidKeyword);
+            if (!valid) item.Flag = new Flag { FlagStatus = ItemFlagStatus.Flagged };
+            item.Update(ConflictResolutionMode.AutoResolve);
+        }
+        catch (Exception ex) { log("EWS-Markierung nicht gesetzt: " + ex.Message); }
+    }
+
+    public void Dispose() => _svc = null;
+}

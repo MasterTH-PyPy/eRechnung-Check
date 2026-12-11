@@ -35,6 +35,18 @@
     <!-- Hinweis: System.Text.Encoding.CodePages ist unter net10 bereits vom Framework
          bereitgestellt (NU1510) und wird daher NICHT mehr explizit referenziert.
          Program.Main registriert den CodePagesEncodingProvider weiterhin. -->
+
+    <!-- Postfach-Baustein (nur dieser Kundenbranch): -->
+    <!-- IMAP/POP3/SMTP (gleiche Familie wie MimeKit). -->
+    <PackageReference Include="MailKit" Version="4.*" />
+    <!-- Lokale Tracking-DB. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.*" />
+    <!-- Token-Beschaffung fuer Microsoft Graph (M365); Graph-Zugriff selbst via REST/HttpClient. -->
+    <PackageReference Include="Azure.Identity" Version="1.*" />
+    <!-- Native Exchange-Anbindung (On-Prem / EWS). Community-Port der EWS Managed API. -->
+    <PackageReference Include="Microsoft.Exchange.WebServices.NETStandard" Version="1.0.*" />
+    <!-- Passwoerter/Secrets verschluesselt im Benutzerprofil ablegen (DPAPI). -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.*" />
   </ItemGroup>
 
   <ItemGroup>
