@@ -11,6 +11,10 @@
     <RootNamespace>ERechnungCheck.Gui</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
+    <!-- Forms sind komplett code-basiert (keine .resx). Automatisches Einsammeln von .resx
+         abschalten, damit eine vom VS-Designer versehentlich erzeugte MainForm.resx den
+         Build nicht bricht (MSB3577: doppelte MainForm.resources). -->
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
     <Product>eRechnung-Checker (Stadt Pfungstadt)</Product>
     <Authors>Rudolf Kasper</Authors>
     <Company>Rudolf Kasper</Company>
