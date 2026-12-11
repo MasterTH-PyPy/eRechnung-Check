@@ -28,14 +28,15 @@ public sealed record CustomerInfo(
 /// </summary>
 public sealed class TrackingDb
 {
-    // Gesetzliche Standardfrist: Empfang einfacher Rechnungen muss bis 01.01.2028 akzeptiert werden.
-    public const string DefaultAcceptsUntil = "2028-01-01";
+    // Standardfrist, bis zu der der Empfang einfacher Rechnungen akzeptiert wird.
+    // Gesetzlicher Default 01.01.2028; zur Laufzeit konfigurierbar (siehe Lieferanten-Tab).
+    public static string DefaultAcceptsUntil { get; set; } = "2028-01-01";
 
     private readonly string _connStr;
 
     public TrackingDb(string? dbPath = null)
     {
-        dbPath ??= Path.Combine(CheckConfig.AppDir, "tracking.db");
+        dbPath ??= AppPaths.File("tracking.db");
         Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
         _connStr = new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString();
         EnsureCreated();

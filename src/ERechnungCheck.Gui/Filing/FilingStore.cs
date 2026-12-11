@@ -1,5 +1,5 @@
 using System.Text.Json;
-using ERechnungCheck.Core.Config;
+using ERechnungCheck.Gui.Postfach;
 
 namespace ERechnungCheck.Gui.Filing;
 
@@ -15,7 +15,7 @@ internal static class FilingStore
         public string? BatchRoot { get; set; }    // automatische Batch-Ablage (valide Rechnungen)
     }
 
-    private static string Path_ => System.IO.Path.Combine(CheckConfig.AppDir, "filing.json");
+    private static string Path_ => AppPaths.File("filing.json");
 
     private static Dto Load()
     {
@@ -32,7 +32,7 @@ internal static class FilingStore
     {
         try
         {
-            Directory.CreateDirectory(CheckConfig.AppDir);
+            Directory.CreateDirectory(AppPaths.DataDir);
             File.WriteAllText(Path_, JsonSerializer.Serialize(dto, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { /* best effort */ }

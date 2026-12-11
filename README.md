@@ -98,8 +98,18 @@ Postfach anbinden und Rechnungen automatisch verarbeiten.
   **Rückmeldung erhalten** und ob der **Empfang einfacher Rechnungen akzeptiert** wird
   (Standardfrist **01.01.2028**).
 
-Dateien/Secrets unter `%AppData%\ERechnungCheck\`: `mailaccount.json`, `tracking.db`,
-`notification-template.json`, `filing.json`.
+**Ablageorte (netzlaufwerktauglich):** Die Branch-Daten liegen in `Data\` **neben der EXE**
+(Fallback `%AppData%\ERechnungCheck\`, wenn das Programmverzeichnis nicht schreibbar ist):
+`mailaccount.json` (Secrets DPAPI-verschlüsselt), `tracking.db`, `notification-template.json`,
+`filing.json`, `postfach-settings.json` (Fenstergröße, Frist). **KoSIT-Validator, Java-Laufzeit
+und WebView2-Cache bleiben bewusst lokal** unter `%AppData%\ERechnungCheck\`, damit Java nicht
+viele kleine Dateien übers Netz lädt.
+
+Die **Standard-Frist** (Empfang einfacher Rechnungen akzeptiert bis, Default 01.01.2028) ist im
+Reiter **Lieferanten** einstellbar.
+
+Hinweis: Die Account-Secrets sind mit **DPAPI (Benutzerkontext)** verschlüsselt – auf einem
+geteilten Netzlaufwerk kann sie nur der Windows-Benutzer entschlüsseln, der sie gespeichert hat.
 
 **Pakete (nur dieser Branch):** MailKit, Microsoft.Data.Sqlite, Azure.Identity,
 Microsoft.Exchange.WebServices.NETStandard (DPAPI/CodePages kommen aus dem Framework).

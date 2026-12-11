@@ -87,7 +87,7 @@ public sealed class MailAccount
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    public static string DefaultPath => Path.Combine(CheckConfig.AppDir, "mailaccount.json");
+    public static string DefaultPath => AppPaths.File("mailaccount.json");
 
     public static MailAccount Load(string? path = null)
     {

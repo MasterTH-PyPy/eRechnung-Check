@@ -15,6 +15,7 @@ public sealed class PostfachForm : Form
     private readonly TrackingDb _db = new();
     private readonly ValidationConfig _val = CheckConfig.Load().Validation;
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "erc-postfach", Guid.NewGuid().ToString("N"));
+    private readonly PostfachSettings _settings = PostfachSettings.Load();
 
     private const string NoMove = "(nicht verschieben)";
 
@@ -43,31 +44,71 @@ public sealed class PostfachForm : Form
 
     // Lieferanten
     private DataGridView _supGrid = null!;
+    private TextBox _fristBox = null!;
 
     // Vorlage
     private TextBox _tplSubject = null!, _tplBody = null!;
 
+    private TabControl _tabs = null!;
+
     public PostfachForm()
     {
         Text = "Postfach-Verarbeitung";
-        StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(1040, 700);
         MinimumSize = new Size(860, 580);
+        ClientSize = new Size(1040, 700);
+        StartPosition = FormStartPosition.CenterParent;
+        TrackingDb.DefaultAcceptsUntil = _settings.AcceptsUntil;
 
-        var tabs = new TabControl { Dock = DockStyle.Fill };
-        tabs.TabPages.Add(BuildKontoTab());
-        tabs.TabPages.Add(BuildBatchTab());
-        tabs.TabPages.Add(BuildLieferantenTab());
-        tabs.TabPages.Add(BuildVorlageTab());
-        Controls.Add(tabs);
+        _tabs = new TabControl { Dock = DockStyle.Fill };
+        _tabs.TabPages.Add(BuildKontoTab());
+        _tabs.TabPages.Add(BuildBatchTab());
+        _tabs.TabPages.Add(BuildLieferantenTab());
+        _tabs.TabPages.Add(BuildVorlageTab());
+        Controls.Add(_tabs);
 
         Directory.CreateDirectory(_tempDir);
-        FormClosing += (_, _) => { try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true); } catch { } };
+        FormClosing += (_, _) =>
+        {
+            SaveWindowState();
+            try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true); } catch { }
+        };
 
         LoadAccountIntoFields();
         UpdateFieldEnablement();
+        ApplySettings();
+        _tabs.SelectedIndex = AccountLooksReady() ? 1 : 0; // Batch zuerst, wenn Konto eingerichtet
 
         Shown += async (_, _) => { SetBatchSplitter(); await InitPreviewAsync(); };
+    }
+
+    private bool AccountLooksReady() => _acct.Protocol switch
+    {
+        MailProtocol.Imap or MailProtocol.Pop3 => !string.IsNullOrWhiteSpace(_acct.Host) && !string.IsNullOrWhiteSpace(_acct.Username),
+        MailProtocol.Exchange => !string.IsNullOrWhiteSpace(_acct.Username) && (!string.IsNullOrWhiteSpace(_acct.EwsUrl) || !string.IsNullOrWhiteSpace(_acct.MailboxEmail)),
+        MailProtocol.Graph => !string.IsNullOrWhiteSpace(_acct.TenantId) && !string.IsNullOrWhiteSpace(_acct.ClientId) && !string.IsNullOrWhiteSpace(_acct.Mailbox),
+        _ => false
+    };
+
+    private void ApplySettings()
+    {
+        if (_settings.Width < MinimumSize.Width || _settings.Height < MinimumSize.Height) return;
+        Size = new Size(_settings.Width, _settings.Height);
+        if (_settings.HasLocation && Screen.AllScreens.Any(s =>
+                s.WorkingArea.IntersectsWith(new Rectangle(_settings.X, _settings.Y, _settings.Width, _settings.Height))))
+        {
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(_settings.X, _settings.Y);
+        }
+        if (_settings.Maximized) WindowState = FormWindowState.Maximized;
+    }
+
+    private void SaveWindowState()
+    {
+        _settings.Maximized = WindowState == FormWindowState.Maximized;
+        var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        _settings.Width = b.Width; _settings.Height = b.Height; _settings.X = b.X; _settings.Y = b.Y;
+        try { _settings.SplitterDistance = _batchSplit.SplitterDistance; } catch { }
+        _settings.Save();
     }
 
     // ----------------------------------------------------------------- Konto-Tab
@@ -273,8 +314,12 @@ public sealed class PostfachForm : Form
                 string detail;
                 lock (lines) detail = string.Join(Environment.NewLine, lines);
                 if (err is null)
+                {
+                    _acct.Save(); // erfolgreich getestetes Konto sichern
                     MessageBox.Show(this, "Verbindung erfolgreich.\r\n\r\n" + detail, "Verbindungstest",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    _tabs.SelectedIndex = 1; // direkt zum Batch-Tab
+                }
                 else
                     MessageBox.Show(this, "Verbindung fehlgeschlagen:\r\n" + err + "\r\n\r\n" + detail, "Verbindungstest",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -614,8 +659,24 @@ public sealed class PostfachForm : Form
         bar.Controls.Add(btnAccept);
         bar.Controls.Add(btnReject);
 
+        var fristBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 36, Padding = new Padding(8, 6, 8, 2) };
+        fristBar.Controls.Add(new Label { Text = "Standard-Frist (einfache Rg. bis, JJJJ-MM-TT):", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+        _fristBox = new TextBox { Width = 120, Text = _settings.AcceptsUntil };
+        fristBar.Controls.Add(_fristBox);
+        var fristSave = new Button { Text = "Übernehmen", Width = 110, Height = 26 };
+        fristSave.Click += (_, _) =>
+        {
+            _settings.AcceptsUntil = _fristBox.Text.Trim();
+            _settings.Save();
+            TrackingDb.DefaultAcceptsUntil = _settings.AcceptsUntil;
+            MessageBox.Show(this, "Frist übernommen (gilt für neue Einträge und die Vorlage).", "Frist",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        };
+        fristBar.Controls.Add(fristSave);
+
         page.Controls.Add(_supGrid);
         page.Controls.Add(bar);
+        page.Controls.Add(fristBar);
         page.Enter += (_, _) => RefreshSuppliers();
         return page;
     }
@@ -695,7 +756,8 @@ public sealed class PostfachForm : Form
             int w = _batchSplit.Width;
             if (w < 640) return; // zu schmal – Standard behalten
             // Erst Distanz setzen (Panel2MinSize noch Default), dann MinSize anheben.
-            _batchSplit.SplitterDistance = Math.Clamp(w - 440, 240, w - 260);
+            int desired = _settings.SplitterDistance > 0 ? _settings.SplitterDistance : w - 440;
+            _batchSplit.SplitterDistance = Math.Clamp(desired, 240, w - 260);
             _batchSplit.Panel2MinSize = 260;
         }
         catch { /* Standard behalten */ }

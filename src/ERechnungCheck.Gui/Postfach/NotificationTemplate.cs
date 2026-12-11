@@ -39,7 +39,7 @@ public sealed class NotificationTemplate
     public string Subject { get; set; } = DefaultSubject;
     public string Body { get; set; } = DefaultBody;
 
-    private static string Path_ => System.IO.Path.Combine(CheckConfig.AppDir, "notification-template.json");
+    private static string Path_ => AppPaths.File("notification-template.json");
 
     public static NotificationTemplate Load()
     {
@@ -54,7 +54,7 @@ public sealed class NotificationTemplate
 
     public void Save()
     {
-        Directory.CreateDirectory(CheckConfig.AppDir);
+        Directory.CreateDirectory(AppPaths.DataDir);
         AtomicFile.WriteAllText(Path_, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
     }
 
