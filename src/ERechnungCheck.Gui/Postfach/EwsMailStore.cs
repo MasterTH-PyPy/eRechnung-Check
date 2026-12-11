@@ -29,8 +29,7 @@ public sealed class EwsMailStore : IMailStore
         else
         {
             log("EWS: Autodiscover …");
-            _svc.AutodiscoverUrl(_a.Username, u => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                .GetAwaiter().GetResult();
+            _svc.AutodiscoverUrl(_a.Username, u => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
         }
         log("EWS verbunden.");
     }
