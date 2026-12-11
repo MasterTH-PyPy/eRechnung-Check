@@ -411,7 +411,7 @@ public sealed class PostfachForm : Form
             row.Cells["sel"].ReadOnly = !it.HasEInvoice;           // keine E-Rechnung -> Haken gesperrt (inaktiv)
             row.DefaultCellStyle.BackColor = StatusColor(it.Status);
         }
-        Log($"{items.Count} Mail(s) gelistet. Prüfbare sind markiert – „Verarbeiten" arbeitet die Markierten ab.");
+        Log($"{items.Count} Mail(s) gelistet. Prüfbare sind markiert – Verarbeiten arbeitet die Markierten ab.");
     }
 
     private void SetAllChecks(bool on)
