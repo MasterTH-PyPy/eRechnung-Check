@@ -365,7 +365,7 @@ public sealed class PostfachForm : Form
         top.Controls.Add(browse);
 
         top.Controls.Add(new Label { Text = "Verschieben nach:", AutoSize = true, Margin = new Padding(16, 8, 3, 3) });
-        _moveFolder = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+        _moveFolder = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360, DropDownWidth = 520 };
         _moveFolder.Items.Add(NoMove);
         _moveFolder.SelectedIndex = 0;
         _moveFolder.SelectedIndexChanged += (_, _) =>
