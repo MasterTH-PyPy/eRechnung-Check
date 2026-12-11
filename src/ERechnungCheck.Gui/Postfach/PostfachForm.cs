@@ -34,6 +34,7 @@ public sealed class PostfachForm : Form
     private NumericUpDown _maxCount = null!;
     private TextBox _batchTarget = null!;
     private ComboBox _moveFolder = null!;
+    private bool _populatingFolders;
     private TextBox _log = null!;
     private DataGridView _grid = null!;
     private Button _btnFetch = null!, _btnProcess = null!;
@@ -78,7 +79,12 @@ public sealed class PostfachForm : Form
         ApplySettings();
         _tabs.SelectedIndex = AccountLooksReady() ? 1 : 0; // Batch zuerst, wenn Konto eingerichtet
 
-        Shown += async (_, _) => { SetBatchSplitter(); await InitPreviewAsync(); };
+        Shown += async (_, _) =>
+        {
+            SetBatchSplitter();
+            await InitPreviewAsync();
+            if (AccountLooksReady()) LoadMoveFolders(); // Postfach-Ordner automatisch laden
+        };
     }
 
     private bool AccountLooksReady() => _acct.Protocol switch
@@ -362,7 +368,17 @@ public sealed class PostfachForm : Form
         _moveFolder = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
         _moveFolder.Items.Add(NoMove);
         _moveFolder.SelectedIndex = 0;
+        _moveFolder.SelectedIndexChanged += (_, _) =>
+        {
+            if (_loading || _populatingFolders) return;
+            string sel = _moveFolder.SelectedItem?.ToString() ?? NoMove;
+            _acct.MovedFolder = sel == NoMove ? "" : sel;
+            _acct.Save(); // Auswahl sofort speichern
+        };
         top.Controls.Add(_moveFolder);
+        var btnFolders = new Button { Text = "↻", Width = 30, Height = 24, Margin = new Padding(2, 3, 3, 3) };
+        btnFolders.Click += (_, _) => LoadMoveFolders();
+        top.Controls.Add(btnFolders);
 
         _grid = new DataGridView
         {
@@ -451,14 +467,37 @@ public sealed class PostfachForm : Form
 
     private void PopulateMoveFolders(List<string> folders)
     {
-        string? cur = _moveFolder.SelectedItem?.ToString();
-        if (string.IsNullOrEmpty(cur) || cur == NoMove)
-            cur = string.IsNullOrWhiteSpace(_acct.MovedFolder) ? NoMove : _acct.MovedFolder;
+        _populatingFolders = true;
+        try
+        {
+            string? cur = _moveFolder.SelectedItem?.ToString();
+            if (string.IsNullOrEmpty(cur) || cur == NoMove)
+                cur = string.IsNullOrWhiteSpace(_acct.MovedFolder) ? NoMove : _acct.MovedFolder;
 
-        _moveFolder.Items.Clear();
-        _moveFolder.Items.Add(NoMove);
-        foreach (var f in folders) _moveFolder.Items.Add(f);
-        _moveFolder.SelectedItem = _moveFolder.Items.Contains(cur) ? cur : NoMove;
+            _moveFolder.Items.Clear();
+            _moveFolder.Items.Add(NoMove);
+            foreach (var f in folders) _moveFolder.Items.Add(f);
+            _moveFolder.SelectedItem = _moveFolder.Items.Contains(cur) ? cur : NoMove;
+        }
+        finally { _populatingFolders = false; }
+    }
+
+    /// <summary>Liest die Ordnerstruktur des Postfachs aus und befüllt das Verschieben-Dropdown.</summary>
+    private void LoadMoveFolders()
+    {
+        ReadFieldsIntoAccount();
+        if (_acct.Protocol == MailProtocol.Pop3) return; // POP3: keine Ordner
+        Task.Run(() =>
+        {
+            try
+            {
+                using var store = MailBackendFactory.CreateStore(_acct);
+                store.Connect(_ => { });
+                var folders = store.ListFolders(_ => { });
+                BeginInvoke(() => PopulateMoveFolders(folders));
+            }
+            catch (Exception ex) { Log("Ordnerliste: " + ex.Message); }
+        });
     }
 
     private void FillGridFromScan(List<BatchProcessor.ScanItem> items)
