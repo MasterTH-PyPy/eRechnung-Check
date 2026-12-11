@@ -285,7 +285,9 @@ public sealed class PostfachForm : Form
         ReadFieldsIntoAccount();
         _acct.Save();
         if (!string.IsNullOrWhiteSpace(_batchTarget.Text)) FilingStore.SaveBatchRoot(_batchTarget.Text.Trim());
-        MessageBox.Show(this, "Konto gespeichert (Passwörter verschlüsselt im Benutzerprofil).",
+        MessageBox.Show(this,
+            "Konto gespeichert unter:\r\n" + MailAccount.DefaultPath +
+            "\r\n\r\n(Passwörter DPAPI-verschlüsselt, Windows-Benutzerkontext.)",
             "Gespeichert", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
